@@ -48,9 +48,11 @@ $ kae search "how does the daemon embed new chunks in the background"
 
 ## Status
 
-Early. The current tagged release is v0.2.0, which adds file-aware memory,
-retrieval outcome tracking, opt-in risk-aware search, checkpoint and feedback
-signals, `kae doctor` and `kae audit-secrets`. Linux (including Ubuntu under WSL2) is the
+Early. The current tagged release is v0.3.0, which renames the command from
+`ctx` to `kae` and adds prebuilt binaries and install scripts, `kae setup`,
+a session-start brief, `kae handoff` and `kae resume`, a local inspector with
+forget and exclude, `kae report`, notes shared through the repository and an
+Antigravity CLI adapter. Linux (including Ubuntu under WSL2) is the
 primary environment; native Windows and macOS are also supported and tested. Expect
 breaking changes in the 0.x series, including to the database schema and the
 MCP tool output. The tool output is versioned (see
@@ -140,8 +142,8 @@ The archives can also be downloaded by hand from the release page:
 `kae_darwin_amd64.tar.gz` and `kae_windows_amd64.zip`. The binaries are not
 code-signed. On macOS, a binary downloaded with a browser is quarantined;
 clear that with `xattr -d com.apple.quarantine kae`, or use the script, which
-is not affected. The first release with prebuilt binaries is the one after
-v0.2.0; for v0.2.0 and earlier, build from source.
+is not affected. v0.3.0 is the first release with prebuilt binaries; for
+v0.2.0 and earlier, build from source.
 
 ### From source
 
