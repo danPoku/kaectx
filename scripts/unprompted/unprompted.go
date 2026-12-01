@@ -60,14 +60,21 @@ var entryTools = map[string]bool{
 	"cli":               true,
 }
 
-// shellTools are the tool names under which an agent can reach kae without a
-// tool call of kae's own. Codex is the reason this exists: it runs JavaScript
-// through one `exec` tool, so its kae calls are recorded as
-// `tools.mcp__ctx__search_context({...})` inside an exec call. Matching on
-// tool_name alone reports zero kae use for Codex, which is false.
-var shellTools = map[string]bool{
-	"Bash": true, "PowerShell": true, "exec": true, "shell": true, "run_command": true,
-}
+// An agent can reach kae without a tool call of kae's own, in two ways.
+//
+// scriptTools run JavaScript whose `tools.x(...)` expressions are real tool
+// calls. Codex is the reason this exists: it has one `exec` tool, so its kae
+// calls are recorded as `tools.mcp__ctx__search_context({...})` inside an
+// exec call. Matching on tool_name alone reports zero kae use for Codex,
+// which is false.
+//
+// shellTools run a command line, where the only way to reach kae is its CLI.
+// The same `tools.mcp__ctx__...` text in a shell command is a file being
+// written, not a call being made, so it is not looked for there.
+var (
+	scriptTools = map[string]bool{"exec": true}
+	shellTools  = map[string]bool{"Bash": true, "PowerShell": true, "exec": true, "shell": true, "run_command": true}
+)
 
 var (
 	// mcpInScript finds kae MCP calls made from inside a script tool.
@@ -88,14 +95,13 @@ func callsIn(toolName, content string) []string {
 			return []string{strings.TrimPrefix(toolName, prefix)}
 		}
 	}
-	if !shellTools[toolName] {
-		return nil
-	}
 	var out []string
-	for _, m := range mcpInScript.FindAllStringSubmatch(content, -1) {
-		out = append(out, m[1])
+	if scriptTools[toolName] {
+		for _, m := range mcpInScript.FindAllStringSubmatch(content, -1) {
+			out = append(out, m[1])
+		}
 	}
-	if cliCommand.MatchString(content) {
+	if shellTools[toolName] && cliCommand.MatchString(content) {
 		out = append(out, "cli")
 	}
 	return out
@@ -117,7 +123,7 @@ func callsIn(toolName, content string) []string {
 var kaeName = regexp.MustCompile(`(?i)` + strings.Join([]string{
 	`\bkae(?:ctx)?\b`,
 	`mcp__(?:ctx|kae)__`,
-	`\b(?:search_context|search_notes|recent_sessions|sessions_touching|get_handoff)\b`,
+	`\b(?:search_context|search_notes|recent_sessions|sessions_touching|get_session|get_chunk|get_handoff|get_brief|explain_file|save_note|checkpoint_status|feedback_status)\b`,
 	`\bs[a-z]{2,6}ch(?:ed|ing)?\s+(?:[\w-]+\s+){0,3}context\b`,
 	`\bcontext\s+search`,
 	`(?:^|[\s"'])ctx(?:'s\b|\s+[a-z#"']|[?!.]?\s*$)`,
@@ -182,12 +188,36 @@ func kindOfTurn(content string) turnKind {
 	case strings.Contains(head, "This session is being continued from a previous conversation"):
 		return turnSummary
 	}
-	// A turn of three words or fewer that does not name kae carries no
-	// request of its own: whatever it set in motion was asked for earlier.
-	if len(strings.Fields(text)) <= 3 && !namesKae(text) {
+	if isNudge(text) {
 		return turnNudge
 	}
 	return turnReal
+}
+
+// nudgeWords is the vocabulary of a turn that only says "carry on". A turn
+// made of nothing else carries no request of its own: whatever it set in
+// motion was asked for earlier. Length alone is not the test. "rename the
+// helper" is as short as "go ahead", but it is a new task, and a retrieval
+// made during it must be judged on that task and not on an older request.
+var nudgeWords = map[string]bool{
+	"continue": true, "resume": true, "proceed": true, "go": true, "ahead": true, "on": true,
+	"carry": true, "keep": true, "going": true, "yes": true, "y": true, "yep": true, "yeah": true,
+	"ok": true, "okay": true, "sure": true, "please": true, "do": true, "it": true, "that": true,
+	"and": true, "then": true, "now": true, "complete": true, "finish": true, "with": true,
+	"alright": true, "fine": true, "good": true, "great": true, "thanks": true, "lets": true, "let's": true,
+}
+
+func isNudge(text string) bool {
+	words := strings.Fields(strings.ToLower(text))
+	if len(words) == 0 || len(words) > 5 {
+		return false
+	}
+	for _, w := range words {
+		if !nudgeWords[strings.Trim(w, ".,!?…")] {
+			return false
+		}
+	}
+	return true
 }
 
 // message is the slice of a messages row the classifier needs.
@@ -211,6 +241,8 @@ type exchange struct {
 	Class     class
 	Tools     []string // every kae tool called in the exchange, in order
 	Turn      string   // the opening turn's text, for hand-checking
+	// SessionStart is when the session began; loadExchanges fills it in.
+	SessionStart string
 	// Why is the text that named kae, for a prompted or instructed exchange.
 	Why string
 	// AsksAboutSessions is set on an unprompted exchange whose turn pointed
@@ -327,32 +359,39 @@ func classifySession(sessionID, agent string, msgs []message) []exchange {
 // loadExchanges reads every session that made a kae call and classifies it.
 // It only runs SELECTs.
 func loadExchanges(db *sql.DB) ([]exchange, error) {
-	// Candidate sessions first, with a deliberately loose filter; callsIn
-	// decides what is really a call. idx_messages_tool covers the tool_name
-	// half; the LIKE half scans shell calls only.
+	// Candidate sessions first, with a deliberately loose filter: any shell
+	// or script call that mentions ctx or kae at all. callsIn alone decides
+	// what is really a call, so the two can never disagree about a spelling
+	// (kae.exe, say). idx_messages_tool covers the tool_name half; the LIKE
+	// half scans shell calls only.
 	rows, err := db.Query(`
-		SELECT DISTINCT m.session_id, s.agent
+		SELECT DISTINCT m.session_id, s.agent, COALESCE(s.started_at, '')
 		FROM messages m JOIN sessions s ON s.id = m.session_id
 		WHERE m.kind = 'tool_call' AND (
 			m.tool_name LIKE 'mcp\_\_ctx\_\_%' ESCAPE '\' OR
 			m.tool_name LIKE 'mcp\_\_kae\_\_%' ESCAPE '\' OR
 			(m.tool_name IN ('Bash','PowerShell','exec','shell','run_command') AND
-			 (m.content LIKE '%mcp\_\_ctx\_\_%' ESCAPE '\' OR m.content LIKE '%mcp\_\_kae\_\_%' ESCAPE '\' OR
-			  m.content LIKE '%ctx search%' OR m.content LIKE '%kae search%' OR
-			  m.content LIKE '%ctx notes%' OR m.content LIKE '%kae notes%')))
+			 (m.content LIKE '%ctx%' OR m.content LIKE '%kae%')))
 		ORDER BY m.session_id`)
 	if err != nil {
 		return nil, err
 	}
-	type sess struct{ id, agent string }
+	type sess struct{ id, agent, started string }
 	var sessions []sess
 	for rows.Next() {
 		var s sess
-		if err := rows.Scan(&s.id, &s.agent); err != nil {
+		if err := rows.Scan(&s.id, &s.agent, &s.started); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		sessions = append(sessions, s)
+	}
+	// Next returns false both when the rows run out and when reading one
+	// fails; only Err tells them apart. Without this check a read error
+	// would produce a confident report from part of the data.
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -384,10 +423,17 @@ func loadExchanges(db *sql.DB) ([]exchange, error) {
 			}
 			msgs = append(msgs, m)
 		}
+		if err := mrows.Err(); err != nil {
+			mrows.Close()
+			return nil, err
+		}
 		if err := mrows.Close(); err != nil {
 			return nil, err
 		}
-		out = append(out, classifySession(s.id, s.agent, msgs)...)
+		for _, ex := range classifySession(s.id, s.agent, msgs) {
+			ex.SessionStart = s.started
+			out = append(out, ex)
+		}
 	}
 	return out, nil
 }
@@ -439,7 +485,7 @@ func sessionWeeks(db *sql.DB) (map[string]map[string]int, error) {
 // tally is one row of the report: an agent in a week, or an agent overall.
 type tally struct {
 	Sessions     int // sessions started (denominator)
-	KaeSessions  int // of the sessions with a counted exchange, those first seen here
+	KaeSessions  int // of those sessions, the ones with a counted exchange
 	Prompted     int
 	Instructed   int
 	Unprompted   int
@@ -478,8 +524,16 @@ func (t *tally) add(ex exchange) {
 	t.Calls += len(ex.Tools)
 }
 
-// summarise groups exchanges by agent and week. Weeks before an agent's first
-// kae call are left out: kae was not there to be used.
+// summarise groups exchanges by agent and week.
+//
+// Two clocks are in play and they must not be mixed. Exchange counts go in
+// the week the call was made. Both session counts go in the week the session
+// started, so "used kae" is always a subset of "sessions" in the same row: a
+// session that starts on a Sunday and first searches on the Monday belongs,
+// for both columns, to the week it started in.
+//
+// Weeks before the first session that ever used kae are left out: kae was
+// not there to be used.
 func summarise(exs []exchange, sessions map[string]map[string]int) (agents []string, weeks map[string][]string, byWeek map[string]map[string]*tally, total map[string]*tally) {
 	byWeek = map[string]map[string]*tally{}
 	total = map[string]*tally{}
@@ -505,11 +559,15 @@ func summarise(exs []exchange, sessions map[string]map[string]int) (agents []str
 		total[ex.Agent].add(ex)
 		if !seen[ex.SessionID] {
 			seen[ex.SessionID] = true
-			t.KaeSessions++
-			total[ex.Agent].KaeSessions++
-		}
-		if w != "unknown" && (first[ex.Agent] == "" || w < first[ex.Agent]) {
-			first[ex.Agent] = w
+			// A session with no readable start time is in neither session
+			// column: sessionWeeks could not place it either.
+			if sw := weekOf(ex.SessionStart); sw != "" {
+				get(ex.Agent, sw).KaeSessions++
+				total[ex.Agent].KaeSessions++
+				if first[ex.Agent] == "" || sw < first[ex.Agent] {
+					first[ex.Agent] = sw
+				}
+			}
 		}
 	}
 	weeks = map[string][]string{}

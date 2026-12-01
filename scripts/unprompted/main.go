@@ -68,6 +68,16 @@ func run(dbPath, detailPath string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// mode=ro stops SQLite writing to the database. It does not stop this
+	// program overwriting the same file as its detail output, which would
+	// destroy the database after the "unchanged" check had already passed.
+	// SameFile compares what the two paths point at, so a symlink or hard
+	// link to the database is caught as well as the same path spelled twice.
+	if detailPath != "" {
+		if existing, err := os.Stat(detailPath); err == nil && os.SameFile(before, existing) {
+			return fmt.Errorf("-detail names the database file itself; choose another path")
+		}
+	}
 	db, err := openReadOnly(dbPath)
 	if err != nil {
 		return err
@@ -166,5 +176,24 @@ func writeDetail(path string, exs []exchange) error {
 		why := strings.Join(strings.Fields(ex.Why), " ")
 		fmt.Fprintf(&b, "%d\t%s\t%s\t%s\t%d\t%d\t%s\t%v\t%v\t%s\t%s\t%s\n", i+1, ex.Class, ex.Agent, ex.SessionID, ex.TurnSeq, ex.CallSeq, ex.At, ex.Standing, ex.AsksAboutSessions, strings.Join(ex.Tools, ","), why, turn)
 	}
-	return os.WriteFile(path, []byte(b.String()), 0o600)
+	// Written to a new private file and then moved into place. Writing
+	// straight to path would keep the permissions of a file already there:
+	// the mode passed to WriteFile only applies when it creates the file, so
+	// an old world-readable detail.tsv would stay world-readable with fresh
+	// conversation text in it. CreateTemp always makes its file 0600.
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".unprompted-detail-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.WriteString(b.String())
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
 }

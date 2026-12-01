@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -33,6 +34,9 @@ func TestCallsIn(t *testing.T) {
 		{"heredoc mentioning the cli", "Bash", `{"command":"python - <<'EOF'\ns.replace('kae search foo','kae search bar')\nEOF"}`, nil},
 		{"edit tool is never a call", "Edit", `tools.mcp__ctx__search_context(`, nil},
 		{"plain shell", "Bash", `{"command":"git status"}`, nil},
+		// A shell command that writes script text to a file ran nothing.
+		{"shell writing script source", "Bash", `{"command":"echo \"tools.mcp__ctx__search_context({query:'x'})\" > probe.js"}`, nil},
+		{"windows binary name", "PowerShell", `{"command":"kae.exe search promotion"}`, []string{"cli"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -57,6 +61,8 @@ func TestNamesKae(t *testing.T) {
 		{"check ctx for the earlier decision", true},
 		{"call mcp__ctx__recent_sessions", true},
 		{"what does recent_sessions say?", true},
+		{"Use get_session to read session abc", true},
+		{"run explain_file on the adapter", true},
 		// Phrasings the first version of the rule missed on real turns.
 		{"Context search this session (last night) and continue", true},
 		{"ctx", true},
@@ -89,7 +95,11 @@ func TestKindOfTurn(t *testing.T) {
 	}{
 		{"continue", turnNudge},
 		{"go ahead", turnNudge},
-		{"status update?", turnNudge},
+		{"okay, carry on please.", turnNudge},
+		// Short, but each states a task of its own.
+		{"status update?", turnReal},
+		{"rename the helper", turnReal},
+		{"merge", turnReal},
 		{"ctx checkpoint", turnReal}, // short, but it names kae
 		{"ctx", turnReal},
 		{"promote dev to staging", turnReal},
@@ -143,6 +153,11 @@ func TestClassifySession(t *testing.T) {
 			"a nudge inherits the request before it",
 			[]message{user(0, "search context for the payment rails plan"), search(1), user(2, "continue"), search(3)},
 			[]class{classPrompted, classPrompted},
+		},
+		{
+			"a short new task does not inherit an earlier request",
+			[]message{user(0, "search context for payment rails"), search(1), user(2, "rename the helper"), search(3)},
+			[]class{classPrompted, classUnprompted},
 		},
 		{
 			"a nudge after an ordinary request stays unprompted",
@@ -361,7 +376,88 @@ func TestRunReportsAndNeverWrites(t *testing.T) {
 	if got := strings.Count(string(rows), "\n"); got != 4 { // header + three exchanges
 		t.Errorf("detail has %d lines, want 4:\n%s", got, rows)
 	}
-	if !strings.Contains(string(rows), "prompted\tclaude-code\tclaude-code:a\t3\t4") {
+	// The leading tab matters: without it "unprompted" would satisfy a
+	// search for "prompted".
+	if !strings.Contains(string(rows), "\tprompted\tclaude-code\tclaude-code:a\t3\t4") {
 		t.Errorf("detail is missing the prompted exchange:\n%s", rows)
+	}
+}
+
+func TestDetailPathMustNotBeTheDatabase(t *testing.T) {
+	path := fixtureDB(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run(path, path, &out); err == nil {
+		t.Error("run accepted the database as its detail file")
+	}
+	// A second spelling of the same file must be caught too.
+	if err := run(path, filepath.Join(filepath.Dir(path), ".", filepath.Base(path)), &out); err == nil {
+		t.Error("run accepted another spelling of the database path")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("the database was overwritten")
+	}
+}
+
+func TestDetailReplacesAnExistingFile(t *testing.T) {
+	detail := filepath.Join(t.TempDir(), "detail.tsv")
+	if err := os.WriteFile(detail, []byte("old contents"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDetail(detail, []exchange{{SessionID: "s", Agent: "codex", Class: classPrompted}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "old contents") || !strings.Contains(string(got), "\tprompted\tcodex\ts\t") {
+		t.Errorf("detail was not replaced:\n%s", got)
+	}
+	// Windows has no owner/group/other bits to check.
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Errorf("detail mode = %o, want 600", perm)
+		}
+	}
+	// No temporary file is left beside it.
+	entries, err := os.ReadDir(filepath.Dir(detail))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("found %d files beside the detail file, want only it", len(entries))
+	}
+}
+
+func TestSessionCountsUseTheSessionStartWeek(t *testing.T) {
+	// The session starts on Sunday 29 Nov and first searches on Monday 30
+	// Nov. Both session columns belong to the week of 23 Nov; the exchange
+	// belongs to the week of 30 Nov.
+	exs := []exchange{{SessionID: "s", Agent: "claude-code", Class: classUnprompted, At: "2026-11-30T00:10:00Z", SessionStart: "2026-11-29T23:50:00Z", Tools: []string{"search_context"}}}
+	sessions := map[string]map[string]int{"claude-code": {"2026-11-23": 1}}
+	_, weeks, byWeek, total := summarise(exs, sessions)
+	if got := total["claude-code"]; got.Sessions != 1 || got.KaeSessions != 1 {
+		t.Errorf("total sessions = %d, used kae = %d; want 1 and 1", got.Sessions, got.KaeSessions)
+	}
+	if got := byWeek["claude-code"]["2026-11-23"]; got == nil || got.Sessions != 1 || got.KaeSessions != 1 || got.Unprompted != 0 {
+		t.Errorf("week of 23 Nov = %+v; want one session that used kae and no exchange", got)
+	}
+	if got := byWeek["claude-code"]["2026-11-30"]; got == nil || got.Unprompted != 1 || got.KaeSessions != 0 {
+		t.Errorf("week of 30 Nov = %+v; want the exchange and no session", got)
+	}
+	if want := []string{"2026-11-23", "2026-11-30"}; !reflect.DeepEqual(weeks["claude-code"], want) {
+		t.Errorf("weeks = %v, want %v", weeks["claude-code"], want)
 	}
 }
