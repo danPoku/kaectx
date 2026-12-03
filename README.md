@@ -6,17 +6,15 @@
 
 **Claude Code and Codex can search each other's past sessions. Nothing leaves the machine it runs on.**
 
-[![Release](https://img.shields.io/github/v/release/danPoku/kaectx?label=release&color=2ea44f)](https://github.com/danPoku/kaectx/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/danPoku/kaectx/test.yml?branch=master&label=CI)](https://github.com/danPoku/kaectx/actions/workflows/test.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/danPoku/kaectx?logo=go&logoColor=white)](go.mod)
+[![Release](https://img.shields.io/github/v/release/danPoku/kae?label=release&color=2ea44f)](https://github.com/danPoku/kae/releases/latest)
 [![MCP](https://img.shields.io/badge/MCP-15%20tools-6f42c1)](#tools)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20WSL2%20%7C%20macOS%20%7C%20Windows-0969da)](#install)
-[![License](https://img.shields.io/github/license/danPoku/kaectx?color=yellow)](LICENSE)
+[![License](https://img.shields.io/github/license/danPoku/kae?color=yellow)](LICENSE)
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [Remote development](#remote-and-cloud-development) · [MCP tools](#tools) · [Commands](#commands) · [Privacy](#privacy) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
 
 ```
-curl -fsSL https://raw.githubusercontent.com/danPoku/kaectx/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/danPoku/kae/master/install.sh | sh
 ```
 
 <sub>The command is <code>kae</code>. It was <code>ctx</code> up to v0.2.0; see <a href="#upgrading-from-ctx">Upgrading from ctx</a>.</sub>
@@ -61,8 +59,7 @@ MCP tool output. The tool output is versioned (see
 See [Limitations](#limitations) before relying on it.
 
 Articles written before v0.2.0 describe the v0.1.3 feature set. They are still
-useful as snapshots of the original local-search release; pin `@v0.1.3` if you
-want exactly what those articles show.
+useful as snapshots of the original local-search release.
 
 ## What it does
 
@@ -104,17 +101,17 @@ want exactly what those articles show.
 Linux and macOS:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/danPoku/kaectx/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/danPoku/kae/master/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/danPoku/kaectx/master/install.ps1 | iex
+irm https://raw.githubusercontent.com/danPoku/kae/master/install.ps1 | iex
 ```
 
 Each script downloads the archive for your machine from the
-[latest release](https://github.com/danPoku/kaectx/releases/latest), checks it
+[latest release](https://github.com/danPoku/kae/releases/latest), checks it
 against the release's `SHA256SUMS`, and refuses to install on a mismatch. On
 Linux and macOS `kae` goes into `~/.local/bin`; on Windows into
 `%LOCALAPPDATA%\Programs\kae`, which is added to your user `PATH`. Set
@@ -142,25 +139,17 @@ The archives can also be downloaded by hand from the release page:
 `kae_darwin_amd64.tar.gz` and `kae_windows_amd64.zip`. The binaries are not
 code-signed. On macOS, a binary downloaded with a browser is quarantined;
 clear that with `xattr -d com.apple.quarantine kae`, or use the script, which
-is not affected. v0.3.0 is the first release with prebuilt binaries; for
-v0.2.0 and earlier, build from source.
+is not affected. v0.3.0 is the first release with prebuilt binaries, and the
+oldest one available.
 
 ### From source
 
-```
-go install -tags sqlite_fts5 github.com/danPoku/kaectx/cmd/kae@latest
-```
+The source repository is private, so `go install github.com/danPoku/kaectx/...`
+no longer works for the public; use the install script or a package manager
+above. The public repository, [`danPoku/kae`](https://github.com/danPoku/kae),
+holds the releases, the install scripts and these docs.
 
-`@latest` follows the newest tagged release. To pin one, use a version such as
-`@v0.3.0`. Running `go version -m "$(command -v kae)"` shows which version you
-have installed. Releases up to v0.2.0 have no `cmd/kae`; their command is
-`cmd/ctx`.
-
-The repository and Go module are `kaectx`; only the command is `kae`. The module
-was renamed from `ctx` to `kaectx` in v0.1.3, so the old path
-`github.com/danPoku/ctx` only resolves up to v0.1.2.
-
-Or from a clone:
+With access to the source repository:
 
 ```
 git clone https://github.com/danPoku/kaectx
@@ -168,8 +157,8 @@ cd kaectx
 go install -tags sqlite_fts5 ./cmd/kae
 ```
 
-Either puts `kae` in `$(go env GOPATH)/bin`. Make sure that directory is on your
-`PATH`.
+That puts `kae` in `$(go env GOPATH)/bin`. Make sure that directory is on your
+`PATH`. The Go module is `github.com/danPoku/kaectx`; only the command is `kae`.
 
 ### Upgrading from ctx
 
@@ -185,11 +174,9 @@ Up to v0.2.0 the command, the data folder and the MCP server were all called
 
 To move over:
 
-1. Install both commands, so that the old name keeps working while you switch:
-
-   ```
-   go install -tags sqlite_fts5 github.com/danPoku/kaectx/cmd/kae@latest github.com/danPoku/kaectx/cmd/ctx@latest
-   ```
+1. Install `kae` (see [Install](#install)). Every release archive also holds
+   `ctx`; to keep the old name working while you switch, copy it over your old
+   `ctx` binary.
 
    `ctx` is now a deprecated alias: it runs the same code as `kae` and prints a
    notice on stderr. It will be removed in the next minor release.
@@ -214,6 +201,7 @@ To move over:
 
 ### Windows, from source
 
+Needs access to the private source repository (see [From source](#from-source)).
 Building on Windows needs cgo and a MinGW-w64 compiler for SQLite and
 sqlite-vec. From a clone, the checked-in installer discovers an MSYS2
 UCRT64 or MinGW64 compiler, optionally runs the native test gate, creates a
@@ -240,11 +228,11 @@ installation and its `/home/<user>/.kae/kae.db`.
 
 macOS is supported: every pull request is built and tested on Apple Silicon
 (`macos-latest`). The install script above needs nothing else. Building from
-source needs Apple's command-line compiler tools for cgo:
+source (see [From source](#from-source)) needs Apple's command-line compiler
+tools for cgo:
 
 ```
 xcode-select --install
-go install -tags sqlite_fts5 github.com/danPoku/kaectx/cmd/kae@latest
 ```
 
 Session logs are read from `~/.claude/projects`, `~/.codex/sessions` and

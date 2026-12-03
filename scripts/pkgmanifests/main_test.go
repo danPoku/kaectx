@@ -53,7 +53,7 @@ func TestRunWritesEveryManifest(t *testing.T) {
 	if err := run("v0.3.0", sums, out); err != nil {
 		t.Fatal(err)
 	}
-	const base = "https://github.com/danPoku/kaectx/releases/download/v0.3.0/"
+	const base = "https://github.com/danPoku/kae/releases/download/v0.3.0/"
 
 	formula := read(t, filepath.Join(out, "Formula", "kae.rb"))
 	for _, a := range archives[:4] {

@@ -4,7 +4,8 @@ name: release
 # Go or a C compiler.
 #
 # On a v* tag it builds five archives, smoke-tests each binary on its own
-# platform, and attaches them with SHA256SUMS to the GitHub release.
+# platform, and attaches them with SHA256SUMS to the release in the public
+# repository danPoku/kae (this source repository is private).
 #
 # On a pull request that touches this workflow or the install scripts it does
 # everything except publish, so a change here is tested before a tag depends
@@ -272,13 +273,23 @@ jobs:
           path: manifests
           if-no-files-found: error
 
+  # Releases go to the public repository danPoku/kae, not this one: the source
+  # repository is private, and an anonymous download from a private repository
+  # is a 404. Think of a workshop and its shop window. Work happens here; what
+  # people take home is put in the window, and that is the only part they see.
+  #
+  # Needs the secret RELEASES_GITHUB_TOKEN, a fine-grained token with read and
+  # write access to danPoku/kae's contents (see CONTRIBUTING.md). Unlike the
+  # package-manager steps below, this one fails without it: a release that
+  # reaches nobody has not happened.
   publish:
     if: github.ref_type == 'tag'
     needs: [build, install-scripts]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    env:
+      PUBLIC_REPO: danPoku/kae
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -286,19 +297,55 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum kae_* > SHA256SUMS && cat SHA256SUMS
-      # The release is created here if the maintainer has not created it yet,
-      # with generated notes as a placeholder; CONTRIBUTING.md has the step
-      # that replaces them with written ones. Either order works.
-      - name: Publish
+
+      # The install scripts and the docs are copied first, so the public
+      # repository's master, which `curl .../master/install.sh` reads, always
+      # matches the newest release, and the tag made below points at a commit
+      # holding the scripts that install it.
+      - name: Sync the install scripts and docs
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
+          set -eu
+          if [ -z "${TOKEN}" ]; then
+            echo "::error::RELEASES_GITHUB_TOKEN is not set; nothing can be published to ${PUBLIC_REPO}."
+            exit 1
           fi
-          gh release upload "$TAG" dist/kae_* dist/SHA256SUMS --clobber
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${PUBLIC_REPO}.git" public
+          cp install.sh install.ps1 README.md CONTRIBUTING.md LICENSE NOTICE public/
+          # The README shows the architecture diagram from docs/diagrams; copy
+          # it at the same relative path, or the public page shows a broken image.
+          mkdir -p public/docs/diagrams
+          cp docs/diagrams/architecture.png docs/diagrams/architecture-dark.png public/docs/diagrams/
+          cd public
+          git add install.sh install.ps1 README.md CONTRIBUTING.md LICENSE NOTICE docs/diagrams
+          if git diff --cached --quiet; then
+            echo "${PUBLIC_REPO} already matches ${TAG}"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "kae ${TAG}"
+          git push
+
+      # The release is created here if the maintainer has not created it yet,
+      # with a placeholder note; CONTRIBUTING.md has the step that replaces it
+      # with written notes. Either order works. Generated notes would list the
+      # public repository's sync commits, not the changes, so none are asked for.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if ! gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+            prerelease=""
+            case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+            gh release create "$TAG" --repo "$PUBLIC_REPO" --target master \
+              --title "$TAG" --notes "Release notes for ${TAG} follow shortly." $prerelease
+          fi
+          gh release upload "$TAG" --repo "$PUBLIC_REPO" dist/kae_* dist/SHA256SUMS --clobber
 
   # Homebrew and Scoop both install from a git repository of manifests. One
   # repository serves both: Homebrew reads Formula/ and Scoop reads bucket/.

@@ -4,7 +4,7 @@
 <#
 Installs a prebuilt kae on Windows:
 
-  irm https://raw.githubusercontent.com/danPoku/kaectx/master/install.ps1 | iex
+  irm https://raw.githubusercontent.com/danPoku/kae/master/install.ps1 | iex
 
 It downloads the Windows archive from the GitHub release, checks it against
 the release's SHA256SUMS, and copies kae.exe into a per-user folder that it
@@ -17,7 +17,8 @@ Settings (environment variables):
                       GitHub; used by CI to test this script
   KAE_NO_PATH_UPDATE  set to 1 to leave the user's PATH alone
 
-To build from source instead, see scripts\install-windows.ps1.
+To build from source instead (the source repository is private), see
+scripts\install-windows.ps1 there.
 #>
 
 # Everything runs inside one function called on the last line, so a download
@@ -25,7 +26,9 @@ To build from source instead, see scripts\install-windows.ps1.
 # into the session when it is piped to iex.
 function Install-Kae {
     $ErrorActionPreference = 'Stop'
-    $repo = 'danPoku/kaectx'
+    # The public releases repository. The source repository is private; the
+    # release workflow publishes the archives and this script here.
+    $repo = 'danPoku/kae'
 
     if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') {
         throw "No prebuilt kae for $($env:PROCESSOR_ARCHITECTURE) Windows. Build from source (see the README)."
