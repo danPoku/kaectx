@@ -54,8 +54,10 @@ Antigravity CLI adapter. Linux (including Ubuntu under WSL2) is the
 primary environment; native Windows and macOS are also supported and tested. Expect
 breaking changes in the 0.x series, including to the database schema and the
 MCP tool output. The tool output is versioned (see
-[Tools](#tools)), the database is backed up before each schema update, and
-[CONTRIBUTING.md](CONTRIBUTING.md#what-10-requires) lists what 1.0 requires.
+[Tools](#tools)), and the database is backed up before each schema update.
+1.0 will be declared once the tool contract has gone two minor releases with
+nothing removed or renamed, and databases from the last two minor releases
+upgrade in place.
 See [Limitations](#limitations) before relying on it.
 
 Articles written before v0.2.0 describe the v0.1.3 feature set. They are still
@@ -424,6 +426,39 @@ keeps its own catalogue, so sessions on your laptop and on your server are
 searched separately. Projects are identified by their git remote, not their
 path, so the same repository is recognised as one project on each machine.
 
+### Using kae on more than one machine
+
+kae has no sync of its own. To give your own two machines the same history,
+sync the agents' session logs between them and let each machine's kae ingest
+them:
+
+1. Install kae on both and run `kae setup`. Clone the repositories to the same
+   paths on both if you can. If a path differs, the sessions land in a
+   path-only project; fold it into the right one with `kae project merge`.
+2. Sync the log folders, for example `~/.claude/projects` (narrowed to the
+   projects you want), with a peer-to-peer tool such as Syncthing. Each agent
+   names session files uniquely, so the two machines never write the same file,
+   and re-ingesting never duplicates rows.
+3. Run `kae daemon` on both, so sessions that arrive from the other machine are
+   ingested as they land.
+4. Share notes through the repository with `kae export-memory`. Notes, labels
+   and outcomes live in the database, not in the logs, so they don't travel
+   with the logs.
+
+For older history, which agents delete after a while but kae keeps, copy
+`~/.kae/kae.db` to the new machine **once**, before its first ingest, with
+both kae processes stopped. It brings every project; drop the ones you don't
+want with `kae project exclude <id> --forget`.
+
+Never sync `kae.db` itself continuously. It is a live SQLite database, and two
+machines writing one file through a sync tool will corrupt it.
+
+**This is for one person's own machines, not for a team.** The agents' logs
+are not redacted; only kae's copy is. A week of ordinary use can put dozens
+or hundreds of keys and `.env` values in them. Syncing logs to a teammate
+hands every one of those over, along with every private conversation you had
+with your agent. Don't sync them through a cloud drive either.
+
 ## Connecting agents
 
 `kae mcp` speaks MCP over stdio. The agent starts it, and the server treats the
@@ -563,7 +598,8 @@ instructions (`Tool contract version: 0.2.`) and in `kae doctor` as
 renamed without a major bump and at least one release in which the old form
 still works and is marked deprecated. A test compares the running server with
 the recorded shape, so a change cannot ship without the version changing.
-The rules are in [CONTRIBUTING.md](CONTRIBUTING.md#the-mcp-contract).
+Descriptions of tools and fields can be reworded at any time; they are not
+part of the contract.
 
 Search returns snippets on purpose. An agent that wants the full exchange calls
 `get_chunk` with the hit's `chunk_id`, or `get_session` with the session id and
@@ -873,8 +909,19 @@ backup is as large as the database, and as private.
 
 ## Privacy
 
-kaectx only makes network requests to the Ollama URL you configure, which defaults
-to `localhost`. Transcripts and embeddings never leave the machine.
+kae has no account, no telemetry and no update check. It makes one kind of
+network request: embedding requests to the Ollama URL you configure, which
+defaults to `localhost`. `kae ui` listens on `127.0.0.1` only, behind a random
+per-run token, and `kae mcp` talks to its agent over stdio with no port. kae
+runs `git` locally to read remotes and commit history, and never fetches or
+pushes. [SECURITY.md](SECURITY.md) lists every connection and says how to
+report a vulnerability.
+
+Nothing you have not chosen to share leaves the machine. The one built-in way
+to share is `kae export-memory`, which writes the notes you pick into the
+repository (see
+[Sharing notes with your team](#sharing-notes-with-your-team-through-the-repository));
+they leave when you push.
 
 Session logs contain whatever your agents saw, including the output of commands
 they ran. Before storing a message, kae redacts:
@@ -891,6 +938,10 @@ be blanked out), and it will miss a secret that doesn't look like any of the
 above. Treat `~/.kae/kae.db` as sensitive and don't share the file. kae creates
 `~/.kae` with mode `0700` and tightens it if it finds it looser; leave it that
 way.
+
+The agents' own logs are not redacted: kae redacts its copy, not theirs. Keep
+that in mind before syncing or sharing them (see
+[Using kae on more than one machine](#using-kae-on-more-than-one-machine)).
 
 ## Limitations
 
@@ -948,8 +999,11 @@ way.
 
 ## Development
 
-Branches, pull requests and releases are covered in
-[CONTRIBUTING.md](CONTRIBUTING.md). After cloning, enable the push guard once:
+This section is for people with access to the private source repository. To
+report a bug or ask for a feature, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Branches, pull requests and releases are covered in the source repository's
+CONTRIBUTING.md. After cloning, enable the push guard once:
 `git config core.hooksPath .githooks`.
 
 Linux is the primary development environment:

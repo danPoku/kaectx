@@ -1,0 +1,27 @@
+name: Feature request
+description: A new command, MCP tool, agent adapter, or change to how kae finds things.
+title: "[FEATURE] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What were you trying to do, and where did kae fall short? A real case helps most.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: Optional. How you imagine it working.
+
+  - type: input
+    id: agent
+    attributes:
+      label: Agent adapter requests
+      description: >-
+        For a new agent: its name and version, and whether you could share a
+        redacted sample session. Adapters are written from real log files.
+      placeholder: Cursor 2.3, can share a redacted sample

@@ -245,6 +245,21 @@ Done once. The release itself needs:
   expires; when it does, the next release fails at its publish step, and a
   new token plus a re-run of the failed jobs finishes it.
 
+What the public sees comes from two places. README.md, LICENSE, NOTICE, the
+install scripts and the diagrams are copied as they are. CONTRIBUTING.md,
+SECURITY.md and the issue templates come from `docs/public/`, because this
+file and `.github/ISSUE_TEMPLATE/` describe private work. A file the README
+links to must be in the copy list in `release.yml`, or the link breaks on the
+public page.
+
+### Issues filed on danPoku/kae
+
+Users file bugs and requests on the public repository, and security reports
+through its private vulnerability reporting. Triage them there. For accepted
+work, open an issue here in the usual shape that links the public one, and do
+the work against this repository's issue. Comment on the public issue when the
+work is planned, and close it when a release ships the change.
+
 ### Package manager setup
 
 Done once. Until it is, the release workflow warns and skips these steps; the
