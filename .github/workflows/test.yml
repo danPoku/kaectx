@@ -7,6 +7,9 @@ on:
     branches: [master]
     tags: ["v*"]
   pull_request:
+  # Run by hand (Actions tab, or `gh workflow run test.yml`) to test macOS
+  # before a tag, since pull requests skip it.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,7 +30,15 @@ jobs:
   # macOS needs no extra toolchain step: the runner image ships Apple's
   # command-line compiler (clang), which is what cgo uses for the SQLite driver
   # and the vendored sqlite-vec. macos-latest is Apple Silicon (arm64).
+  #
+  # Only on release tags and manual runs. This repository is private, so
+  # Actions minutes are billed, and a macOS minute costs about ten Linux ones.
+  # Like a pre-flight check done before each flight rather than after every
+  # repair: nothing reaches users without passing it, because the tag that
+  # publishes a release also runs this job, and release.yml builds and
+  # smoke-tests both macOS targets on the same tag.
   macos:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

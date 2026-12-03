@@ -88,7 +88,11 @@ user; the body says why, and what the reader would otherwise have to rediscover.
 ## Pull requests
 
 Target `master`. CI (`.github/workflows/test.yml`) runs the test, vet and build
-gate on Linux, macOS and native Windows; all three must pass before merging.
+gate on Linux and native Windows; both must pass before merging. The macOS job
+is skipped on pull requests to save billed minutes and runs on each `v*` tag.
+For a change that could behave differently on macOS (paths, the service
+installer, cgo), run it before merging with `gh workflow run test.yml --ref
+<branch>`.
 A PR that touches `.github/workflows/release.yml`, `install.sh` or
 `install.ps1` also runs the release build without publishing, so the release
 path is tested before a tag depends on it.

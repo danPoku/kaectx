@@ -226,8 +226,10 @@ installation and its `/home/<user>/.kae/kae.db`.
 
 ### macOS
 
-macOS is supported: every pull request is built and tested on Apple Silicon
-(`macos-latest`). The install script above needs nothing else. Building from
+macOS is supported: every release is built and tested on Apple Silicon
+(`macos-latest`) before it is published, and both macOS binaries are built
+and smoke-tested on their own hardware. The install script above needs
+nothing else. Building from
 source (see [From source](#from-source)) needs Apple's command-line compiler
 tools for cgo:
 
@@ -941,7 +943,7 @@ way.
   files, and not from a backup or copy of the database made earlier.
 - There are no session summaries. The `summary` column exists and is unused.
 - Redaction is best effort, as described above.
-- On macOS the test suite runs in CI on Apple Silicon, but kae has not yet been
+- On macOS the test suite runs on Apple Silicon for each release, but kae has not yet been
   checked there against real Claude Code and Codex logs, and Intel Macs are
   not in CI (see [macOS](#macos)).
 - Prebuilt binaries are not code-signed or notarised.
@@ -966,7 +968,9 @@ the installer to run the same test/vet gate and replace the local executable:
 .\scripts\install-windows.ps1 -RunTests -StopRunning
 ```
 
-Linux, macOS and Windows run as separate CI jobs. `TestOllamaClientLive` is excluded
+Linux and Windows run as separate CI jobs on every pull request. The macOS
+job runs on release tags and on demand (`gh workflow run test.yml`), to keep
+billed Actions minutes down. `TestOllamaClientLive` is excluded
 from the deterministic default suite; set `KAE_LIVE_OLLAMA=1` to run it against
 a real Ollama with `nomic-embed-text` pulled.
 
