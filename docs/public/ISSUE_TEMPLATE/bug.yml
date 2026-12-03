@@ -1,0 +1,67 @@
+name: Bug report
+description: kae ingests, stores, searches or serves something wrongly, or crashes.
+title: "[BUG] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Redact before you paste. Session logs, `kae doctor` output and search
+        results can contain paths, code and secrets. Security problems go
+        through SECURITY.md, not a public issue.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what happened, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The command's output or error, and `kae doctor` if it relates.
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: kae version
+      description: Output of `kae version`.
+      placeholder: kae v0.3.0 windows/amd64
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux
+        - WSL2
+        - Native Windows
+        - macOS
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - Install script
+        - Homebrew
+        - Scoop
+        - winget
+        - Manual download
+    validations:
+      required: true
+
+  - type: input
+    id: agents
+    attributes:
+      label: Agent versions involved
+      description: Log formats are undocumented and change between versions.
+      placeholder: Claude Code 2.1.300, codex-cli 0.160.0

@@ -313,13 +313,21 @@ jobs:
             exit 1
           fi
           git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${PUBLIC_REPO}.git" public
-          cp install.sh install.ps1 README.md CONTRIBUTING.md LICENSE NOTICE public/
+          cp install.sh install.ps1 README.md LICENSE NOTICE public/
+          # The public repository gets its own CONTRIBUTING, SECURITY and issue
+          # templates from docs/public. This repository's CONTRIBUTING.md
+          # describes private branches and links to files the public can't
+          # see, so it never goes out. The shop window has its own sign.
+          cp docs/public/CONTRIBUTING.md docs/public/SECURITY.md public/
+          mkdir -p public/.github/ISSUE_TEMPLATE
+          cp docs/public/ISSUE_TEMPLATE/*.yml public/.github/ISSUE_TEMPLATE/
           # The README shows the architecture diagram from docs/diagrams; copy
           # it at the same relative path, or the public page shows a broken image.
           mkdir -p public/docs/diagrams
           cp docs/diagrams/architecture.png docs/diagrams/architecture-dark.png public/docs/diagrams/
           cd public
-          git add install.sh install.ps1 README.md CONTRIBUTING.md LICENSE NOTICE docs/diagrams
+          git add install.sh install.ps1 README.md CONTRIBUTING.md SECURITY.md LICENSE NOTICE \
+            .github/ISSUE_TEMPLATE docs/diagrams
           if git diff --cached --quiet; then
             echo "${PUBLIC_REPO} already matches ${TAG}"
             exit 0
