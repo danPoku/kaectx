@@ -150,7 +150,7 @@ func formatUnknownLines(lines []ingest.UnknownLines) string {
 			countNoun(u.Lines, "line", "lines"), countNoun(u.Files, "file", "files"), when)
 	}
 	b.WriteString("  These lines were skipped. A new type usually means an agent update changed its log format;\n")
-	b.WriteString("  please report it at https://github.com/danPoku/kaectx/issues with the type and agent version.\n")
+	b.WriteString("  please report it at https://github.com/danPoku/kae/issues with the type and agent version.\n")
 	return b.String()
 }
 

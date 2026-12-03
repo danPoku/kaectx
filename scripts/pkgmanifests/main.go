@@ -33,7 +33,10 @@ import (
 )
 
 const (
-	repo        = "danPoku/kaectx"
+	// The public releases repository, not this one. The source is private, so
+	// every URL a package manager fetches has to point where release.yml
+	// publishes the archives: the shop window, not the workshop.
+	repo        = "danPoku/kae"
 	homepage    = "https://github.com/" + repo
 	description = "One local memory for every coding agent on your machine"
 	license     = "Apache-2.0"

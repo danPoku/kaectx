@@ -194,8 +194,8 @@ schema migration, an MCP tool or output change, or a removed command or flag.
 A **patch** bump (`0.2.0` → `0.2.1`) is fixes only.
 
 1. Cut `release/vX.Y.Z` from `master`. In it, bump the version in
-   `internal/mcpserver/server.go` and the release status and `@vX.Y.Z` pin in
-   the README. Open a PR; its description is the draft release notes.
+   `internal/mcpserver/server.go` and the release status in the README. Open a
+   PR; its description is the draft release notes.
 2. Merge the PR once CI passes.
 3. Tag the merge commit and push the tag (the hook checks it is on `master`):
 
@@ -209,8 +209,13 @@ A **patch** bump (`0.2.0` → `0.2.1`) is fixes only.
    Pushing the tag starts `.github/workflows/release.yml`. It builds the five
    archives (Linux and macOS on x86-64 and arm64, Windows on x86-64), runs
    each binary on its own platform, checks both install scripts against them,
-   and attaches the archives and `SHA256SUMS` to the GitHub release, creating
-   the release with generated notes if it does not exist yet.
+   copies `install.sh`, `install.ps1`, `README.md`, `CONTRIBUTING.md`,
+   `LICENSE` and `NOTICE` to the public repository `danPoku/kae`, and attaches
+   the archives and `SHA256SUMS` to the release there, creating it with a
+   placeholder note if it does not exist yet. This repository is private;
+   `danPoku/kae` is where people download from, so the release lives there.
+   It needs the secret `RELEASES_GITHUB_TOKEN` (see
+   [Release setup](#release-setup)) and fails without it.
 
    The same run then updates the package managers. It writes a Homebrew
    formula, a Scoop manifest and winget manifests with
@@ -219,16 +224,26 @@ A **patch** bump (`0.2.0` → `0.2.1`) is fixes only.
    (`v1.0.0-rc1`) skips this. See
    [Package manager setup](#package-manager-setup) for what it needs.
 
-4. Replace the generated notes with ones written for someone upgrading from
+4. Replace the placeholder note with notes written for someone upgrading from
    the previous version: upgrade steps first, then what changed. Check the
    release has five archives and `SHA256SUMS`.
 
    ```
-   gh release edit vX.Y.Z --notes-file notes.md
+   gh release edit vX.Y.Z --repo danPoku/kae --notes-file notes.md
    ```
 
 5. After the tag, set the MCP server version back to `X.Y.Z+dev` in a
    follow-up PR, so builds from `master` don't claim to be the release.
+
+### Release setup
+
+Done once. The release itself needs:
+
+- **The public repository.** `danPoku/kae`, public, with a `master` branch.
+  Add a repository secret `RELEASES_GITHUB_TOKEN` here: a fine-grained token
+  with read and write access to `danPoku/kae`'s contents only. A token
+  expires; when it does, the next release fails at its publish step, and a
+  new token plus a re-run of the failed jobs finishes it.
 
 ### Package manager setup
 

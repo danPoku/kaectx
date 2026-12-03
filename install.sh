@@ -4,7 +4,7 @@
 #
 # Installs a prebuilt kae on Linux or macOS:
 #
-#   curl -fsSL https://raw.githubusercontent.com/danPoku/kaectx/master/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/danPoku/kae/master/install.sh | sh
 #
 # It downloads the archive for this machine from the GitHub release, checks it
 # against the release's SHA256SUMS, and copies `kae` into a folder on PATH.
@@ -21,7 +21,9 @@
 
 set -eu
 
-REPO="danPoku/kaectx"
+# The public releases repository. The source repository is private; the
+# release workflow publishes the archives and this script here.
+REPO="danPoku/kae"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
