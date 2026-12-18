@@ -444,7 +444,8 @@ path of the `kae` binary, because an agent's `PATH` is often not your shell's.
   `agy mcp add kae -- <path to kae> mcp`, which records the server in
   `~/.gemini/config/mcp_config.json`. kae only reads that file, to see
   whether kae is already there. If the `agy` command is not on `PATH`, setup
-  prints the command for you to run.
+  prints the command for you to run. The Antigravity desktop app reads the
+  same file, so it can use kae's tools too, from its next new chat.
 - An older `ctx` registration in Claude Code or Codex is replaced, as
   `kae migrate-agents` does.
 
@@ -927,7 +928,8 @@ way.
   because the command replaces the entry, but setup then reports a change
   each time. Its sessions carry no CLI version, a file it deletes
   through a shell command is not recorded as touched, and the Antigravity
-  desktop app's own folder (`~/.gemini/antigravity`) is not read. Gemini CLI
+  desktop app's own folder (`~/.gemini/antigravity`) is not read, so the
+  app can search other agents' sessions but its own are not indexed (#111). Gemini CLI
   logs are not read either.
 - kaectx reads logs from the environment where it runs. A native Windows
   process reads Windows agent logs and `%USERPROFILE%\.kae\kae.db`; a Linux or
