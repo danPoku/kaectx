@@ -53,12 +53,12 @@ func HasAntigravity(home string) bool {
 	return err == nil
 }
 
-// antigravityConfig is the part of mcp_config.json this package reads. Of
-// an existing kae entry only `disabled` matters: what it runs is left alone.
+// antigravityConfig is the part of mcp_config.json this package reads.
+// Entries stay raw, so another server's entry in a shape kae does not expect
+// cannot make the file unreadable; only kae's own entry is decoded, and of
+// that only `disabled` matters: what it runs is left alone.
 type antigravityConfig struct {
-	MCPServers map[string]struct {
-		Disabled bool `json:"disabled"`
-	} `json:"mcpServers"`
+	MCPServers map[string]json.RawMessage `json:"mcpServers"`
 }
 
 // antigravityEntry is what mcp_config.json says about kae.
@@ -89,15 +89,19 @@ func readAntigravityEntry(home string) (antigravityEntry, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return agyAbsent, fmt.Errorf("parse %s: %w", path, err)
 	}
-	entry, ok := cfg.MCPServers[ServerName]
-	switch {
-	case !ok:
+	raw, ok := cfg.MCPServers[ServerName]
+	if !ok {
 		return agyAbsent, nil
-	case entry.Disabled:
-		return agyDisabled, nil
-	default:
-		return agyEnabled, nil
 	}
+	var entry struct {
+		Disabled bool `json:"disabled"`
+	}
+	// An entry kae cannot decode is still an entry: it counts as there and
+	// enabled, and is left alone like any other.
+	if json.Unmarshal(raw, &entry) == nil && entry.Disabled {
+		return agyDisabled, nil
+	}
+	return agyEnabled, nil
 }
 
 // EnsureAntigravity registers kae's MCP server with Antigravity CLI,
@@ -125,10 +129,12 @@ func EnsureAntigravity(home string, run Runner, command string, dryRun bool) []C
 	entry, err := readAntigravityEntry(home)
 	switch {
 	case err != nil:
-		return manual(fmt.Sprintf("could not read %s (%v)", AntigravityConfigPath(home), err))
+		// agy would have to add to the same file, so it is fixed first.
+		return manual(fmt.Sprintf("could not read %s (%v); fix or remove that file", AntigravityConfigPath(home), err))
 	case entry == agyEnabled:
 		return nil
 	case entry == agyDisabled:
+		// `agy mcp enable <name>`, checked against agy 1.5.16's help.
 		return []Change{{Agent: agent, Manual: true,
 			Detail: "kae is registered but disabled; to use it, run: agy mcp enable " + ServerName}}
 	}

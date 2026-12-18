@@ -85,8 +85,11 @@ func TestEnsureAntigravity(t *testing.T) {
 			wantDetail: `registered MCP server "kae"`},
 		{name: "agy not on PATH", config: []byte{}, missing: true,
 			wantDetail: "run: agy mcp add kae -- /opt/kae mcp", wantManual: true},
-		{name: "malformed JSON: nothing run, the command given", config: []byte(`{"mcpServers": `),
-			wantDetail: "could not read", wantManual: true},
+		{name: "another server's entry in an odd shape is tolerated",
+			config:    []byte(`{"mcpServers": {"odd": "not an object", "other": {"disabled": "no"}}}`),
+			wantCalls: [][]string{addCall}, wantDetail: `registered MCP server "kae"`},
+		{name: "malformed JSON: nothing run, the file named first", config: []byte(`{"mcpServers": `),
+			wantDetail: "fix or remove that file; run: agy mcp add kae", wantManual: true},
 		{name: "agy fails: the command given", config: []byte{}, fail: true,
 			wantCalls: [][]string{addCall}, wantDetail: "agy mcp add failed", wantManual: true},
 	}
