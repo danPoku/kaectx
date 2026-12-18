@@ -69,7 +69,9 @@ func (s *server) saveNote(_ context.Context, req *mcp.CallToolRequest, args save
 	// Redact before storing, as ingest does for every message. A note is
 	// written by an agent mid-task, and an agent recording "the deploy failed
 	// because STRIPE_KEY=... was wrong" has just quoted a secret. Tags get
-	// the same pass: they are free text too, and they are searched.
+	// the same pass: they are free text too, stored and returned with every
+	// search_notes hit, even though the full-text index covers only title and
+	// body.
 	title, body := redact.Redact(args.Title), redact.Redact(args.Body)
 	tags := make([]string, len(args.Tags))
 	for i, tag := range args.Tags {

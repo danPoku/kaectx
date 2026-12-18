@@ -255,7 +255,9 @@ func TestNoteEditIsRedacted(t *testing.T) {
 		t.Fatalf("save: status %d", res.StatusCode)
 	}
 	var title, bodyText string
-	db.QueryRow(`SELECT title, body FROM notes WHERE id = 1`).Scan(&title, &bodyText)
+	if err := db.QueryRow(`SELECT title, body FROM notes WHERE id = 1`).Scan(&title, &bodyText); err != nil {
+		t.Fatalf("read note 1: %v", err)
+	}
 	if title != "Rotated [REDACTED]" {
 		t.Errorf("title = %q, want the key redacted", title)
 	}
