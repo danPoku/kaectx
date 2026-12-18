@@ -23,16 +23,26 @@ import (
 const (
 	agyRepoConv    = "0a1b2c3d-1111-4aaa-8bbb-000000000001"
 	agyScratchConv = "0a1b2c3d-2222-4aaa-8bbb-000000000002"
+	// agyDesktopConv is the one conversation in the desktop app's fixture
+	// folder, cut from a real desktop conversation.
+	agyDesktopConv = "0a1b2c3d-3333-4aaa-8bbb-000000000003"
 )
 
 func newAntigravity() ingest.Adapter { return antigravity.New() }
 
-// copyAntigravityData copies the fixture data folder to a temp directory and
-// returns its path: the stand-in for ~/.gemini/antigravity-cli.
+// copyAntigravityData copies the CLI's fixture data folder to a temp
+// directory and returns its path: the stand-in for ~/.gemini/antigravity-cli.
 func copyAntigravityData(t *testing.T) string {
 	t.Helper()
-	src := filepath.Join("antigravity", "testdata", "antigravity-cli")
-	dst := filepath.Join(t.TempDir(), "antigravity-cli")
+	return copyAgyFolder(t, "antigravity-cli")
+}
+
+// copyAgyFolder copies one of the fixture data folders, "antigravity-cli"
+// (the CLI's) or "antigravity" (the desktop app's), to a temp directory.
+func copyAgyFolder(t *testing.T, name string) string {
+	t.Helper()
+	src := filepath.Join("antigravity", "testdata", name)
+	dst := filepath.Join(t.TempDir(), name)
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -65,6 +75,19 @@ func fileURI(dir string) string {
 		p = "/" + p
 	}
 	return "file://" + p
+}
+
+// encodedFileURI spells a folder the way the desktop app stores it in
+// workspace_uris, with a drive letter's colon percent-encoded:
+// file:///c%3A/Users/dev/proj. The CLI writes file:///C:/Users/dev/proj.
+func encodedFileURI(dir string) string {
+	u := fileURI(dir)
+	// Only a drive letter's colon: "file://" + "/C:/..." -> "/C%3A/...". A
+	// Linux path has none and is returned as the CLI would write it.
+	if rest := strings.TrimPrefix(u, "file://"); len(rest) >= 3 && rest[2] == ':' {
+		return "file://" + rest[:2] + "%3A" + rest[3:]
+	}
+	return u
 }
 
 // writeAgySummaries creates Antigravity's conversation_summaries.db in data
@@ -398,5 +421,135 @@ func TestRunAntigravityTranscriptOutsideItsFolder(t *testing.T) {
 	}
 	if !strings.Contains(lastErr.String, "which conversation") {
 		t.Errorf("last_error = %q, want the reason", lastErr.String)
+	}
+}
+
+// The desktop app's folder is read like the CLI's: same layout, same
+// transcript format, its percent-encoded folder URI decoded, its extra
+// exit_code field ignored, and a second run adds nothing.
+func TestRunAllAntigravityDesktopConversation(t *testing.T) {
+	db := openTestDB(t)
+	data := copyAgyFolder(t, "antigravity")
+	// The desktop app's index lists CLI conversations too, pointing at the
+	// CLI's own folder; it holds no transcript for them here.
+	writeAgySummaries(t, data,
+		[3]string{agyDesktopConv, "file:///c%3A/Users/dev/proj", "Search Output Format"},
+		[3]string{agyRepoConv, "file:///C:/Users/dev/proj", ""},
+	)
+	// The shortened copy and the pieces sit beside the transcript, as in the
+	// CLI's folder, and are not read.
+	conv := filepath.Join(data, "brain", agyDesktopConv)
+	full, err := os.ReadFile(agyTranscript(data, agyDesktopConv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decoy := range []string{
+		filepath.Join(conv, ".system_generated", "logs", "transcript.jsonl"),
+		filepath.Join(conv, ".system_generated", "logs", "chunks", "transcript_full", "00000000.jsonl"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(decoy), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(decoy, full, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	root := filepath.Join(data, "brain")
+	results, err := ingest.RunAll(db, newAntigravity, root)
+	if err != nil {
+		t.Fatalf("RunAll: %v", err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("want the one full transcript read cleanly, got %+v", results)
+	}
+
+	session := "antigravity:" + agyDesktopConv
+	var agent, cwd, title, model string
+	if err := db.QueryRow(`SELECT agent, cwd, title, model FROM sessions WHERE id = ?`, session).Scan(&agent, &cwd, &title, &model); err != nil {
+		t.Fatalf("desktop session: %v", err)
+	}
+	if agent != "antigravity" || cwd != `c:\Users\dev\proj` || title != "Search Output Format" || model != "gemini-helium-high" {
+		t.Errorf("desktop session = agent %q cwd %q title %q model %q", agent, cwd, title, model)
+	}
+	if n := count(t, db, `SELECT count(*) FROM sessions`); n != 1 {
+		t.Errorf("%d sessions, want only the desktop conversation", n)
+	}
+
+	// 8 lines, 11 messages: the first model step holds its thinking and two
+	// calls, the last its thinking and its answer.
+	if n := count(t, db, `SELECT count(*) FROM messages WHERE session_id = ?`, session); n != 11 {
+		t.Errorf("desktop session has %d messages, want 11", n)
+	}
+	var names string
+	if err := db.QueryRow(`SELECT group_concat(tool_name, ',') FROM (SELECT coalesce(tool_name, '?') AS tool_name FROM messages WHERE session_id = ? AND kind = 'tool_result' ORDER BY seq)`, session).Scan(&names); err != nil {
+		t.Fatal(err)
+	}
+	if want := "run_command,run_command,read_file"; names != want {
+		t.Errorf("tool results are named %q, want %q", names, want)
+	}
+	var touches string
+	if err := db.QueryRow(`SELECT group_concat(path || ':' || action, ',') FROM file_touches WHERE session_id = ?`, session).Scan(&touches); err != nil {
+		t.Fatal(err)
+	}
+	if touches != "internal/cli/search.go:read" {
+		t.Errorf("file touches = %q, want internal/cli/search.go:read", touches)
+	}
+	if n := count(t, db, `SELECT count(*) FROM chunks WHERE session_id = ?`, session); n != 1 {
+		t.Errorf("desktop session has %d chunks, want 1", n)
+	}
+	if n := count(t, db, `SELECT count(*) FROM chunks WHERE text LIKE '%USER_REQUEST%'`); n != 0 {
+		t.Errorf("%d chunks contain the prompt wrapper", n)
+	}
+	if n := count(t, db, `SELECT count(*) FROM unknown_line_types`); n != 0 {
+		t.Errorf("%d line types were reported as unknown", n)
+	}
+
+	before := [3]int{count(t, db, `SELECT count(*) FROM messages`), count(t, db, `SELECT count(*) FROM chunks`), count(t, db, `SELECT count(*) FROM file_touches`)}
+	if _, err := ingest.RunAll(db, newAntigravity, root); err != nil {
+		t.Fatalf("second RunAll: %v", err)
+	}
+	after := [3]int{count(t, db, `SELECT count(*) FROM messages`), count(t, db, `SELECT count(*) FROM chunks`), count(t, db, `SELECT count(*) FROM file_touches`)}
+	if before != after {
+		t.Errorf("re-ingest changed row counts (messages, chunks, touches): %v -> %v", before, after)
+	}
+}
+
+// The issue's first criterion: a desktop conversation is found by search
+// under the same project as a CLI conversation from the same repository,
+// though the two folders spell the repository's URI differently.
+func TestAntigravityDesktopAndCLIShareAProject(t *testing.T) {
+	db := openTestDB(t)
+	repo, _ := gitRepo(t, "2026-01-01T00:00:00Z")
+
+	cli := copyAntigravityData(t)
+	writeAgySummaries(t, cli, [3]string{agyRepoConv, fileURI(repo), ""})
+	desktop := copyAgyFolder(t, "antigravity")
+	writeAgySummaries(t, desktop, [3]string{agyDesktopConv, encodedFileURI(repo), ""})
+
+	for _, path := range []string{agyTranscript(cli, agyRepoConv), agyTranscript(desktop, agyDesktopConv)} {
+		if err := ingest.Run(db, antigravity.New(), path); err != nil {
+			t.Fatalf("Run %s: %v", path, err)
+		}
+	}
+
+	if n := count(t, db, `SELECT count(DISTINCT project_id) FROM sessions WHERE project_id IS NOT NULL`); n != 1 {
+		t.Fatalf("the CLI and desktop sessions are in %d projects, want 1", n)
+	}
+	if n := count(t, db, `SELECT count(*) FROM sessions WHERE project_id IS NULL`); n != 0 {
+		t.Fatalf("%d sessions have no project", n)
+	}
+	// A keyword search finds the desktop exchange, in that one project.
+	var session string
+	err := db.QueryRow(`SELECT DISTINCT s.id
+	          FROM chunks_fts f
+	          JOIN chunks c ON c.id = f.rowid
+	          JOIN sessions s ON s.id = c.session_id
+	         WHERE chunks_fts MATCH 'formatHits'`).Scan(&session)
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if session != "antigravity:"+agyDesktopConv {
+		t.Errorf("search found %q, want the desktop conversation", session)
 	}
 }

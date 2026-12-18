@@ -63,8 +63,8 @@ useful as snapshots of the original local-search release.
 
 ## What it does
 
-- Reads Claude Code, Codex CLI and Antigravity CLI session logs and stores
-  them in `~/.kae/kae.db`.
+- Reads Claude Code, Codex CLI and Antigravity (CLI and desktop app) session
+  logs and stores them in `~/.kae/kae.db`.
 - Splits each session into retrieval units: one user turn plus the assistant's
   reply, with tool noise trimmed.
 - Searches them by keyword (SQLite FTS5) and, if you run a local embedding
@@ -235,9 +235,9 @@ tools for cgo:
 xcode-select --install
 ```
 
-Session logs are read from `~/.claude/projects`, `~/.codex/sessions` and
-`~/.gemini/antigravity-cli/brain`, and the database is `~/.kae/kae.db`, as on
-Linux.
+Session logs are read from `~/.claude/projects`, `~/.codex/sessions`,
+`~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` (the
+Antigravity desktop app), and the database is `~/.kae/kae.db`, as on Linux.
 
 For semantic search:
 
@@ -912,7 +912,7 @@ way.
 
 ## Limitations
 
-- Only Claude Code, Codex CLI and Antigravity CLI are read. Adapters for other
+- Only Claude Code, Codex CLI and Antigravity are read. Adapters for other
   agents don't exist yet. Ingest has been checked against logs from Claude Code
   2.1.278, codex-cli 0.153.0 and Antigravity CLI 1.5.16 (Windows only for
   Antigravity). These formats are undocumented and change without notice,
@@ -926,11 +926,12 @@ way.
   only. If Linux or macOS keep them elsewhere, `kae setup` cannot see that kae
   is already there and runs `agy mcp add` on every run. That is harmless,
   because the command replaces the entry, but setup then reports a change
-  each time. Its sessions carry no CLI version, a file it deletes
-  through a shell command is not recorded as touched, and the Antigravity
-  desktop app's own folder (`~/.gemini/antigravity`) is not read, so the
-  app can search other agents' sessions but its own are not indexed (#111). Gemini CLI
-  logs are not read either.
+  each time. Its sessions carry no CLI version, and a file it deletes
+  through a shell command is not recorded as touched. The Antigravity
+  desktop app's conversations (`~/.gemini/antigravity/brain`) are read too,
+  with the same adapter and filed as agent `antigravity`; their format was
+  checked against one real conversation, on Windows. Gemini CLI logs are not
+  read.
 - kaectx reads logs from the environment where it runs. A native Windows
   process reads Windows agent logs and `%USERPROFILE%\.kae\kae.db`; a Linux or
   WSL process reads Linux agent logs and `~/.kae/kae.db`. The catalogues are
