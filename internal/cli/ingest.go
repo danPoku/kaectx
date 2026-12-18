@@ -51,6 +51,23 @@ var agentSources = []agentSource{
 		root:       func(home string) string { return filepath.Join(home, ".gemini", "antigravity-cli", "brain") },
 		newAdapter: func() ingest.Adapter { return antigravity.New() },
 	},
+	{
+		// The Antigravity desktop app keeps its own data folder beside the
+		// CLI's, in the same layout and transcript format (checked against a
+		// real desktop conversation on Windows). The adapter takes the data
+		// folder from each transcript's path, so the same adapter reads
+		// both, and its sessions are filed as agent "antigravity" too.
+		//
+		// The two folders never hold the same conversation: the desktop
+		// app's conversation_summaries.db lists CLI conversations as well,
+		// but with app_data_dir "antigravity-cli", and their transcripts
+		// stay under the CLI's brain/. So a conversation is read once, like
+		// two branch offices that share a client index but each keep only
+		// their own files.
+		name:       "antigravity",
+		root:       func(home string) string { return filepath.Join(home, ".gemini", "antigravity", "brain") },
+		newAdapter: func() ingest.Adapter { return antigravity.New() },
+	},
 }
 
 func runIngest(args []string) error {
@@ -103,7 +120,7 @@ func runIngest(args []string) error {
 	for _, src := range agentSources {
 		results, err := ingest.RunAll(db, src.newAdapter, src.root(home))
 		if err != nil {
-			return fmt.Errorf("%s: %w", src.name, err)
+			return fmt.Errorf("%s (%s): %w", src.name, src.root(home), err)
 		}
 		for _, r := range results {
 			if r.Err != nil {

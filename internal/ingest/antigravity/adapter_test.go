@@ -323,6 +323,8 @@ func TestPathFromFileURI(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"file:///C:/Users/dev/proj", `C:\Users\dev\proj`},
 		{"file:///c:/Users/dev/my%20proj", `c:\Users\dev\my proj`},
+		// The desktop app percent-encodes the drive's colon.
+		{"file:///c%3A/Users/dev/proj", `c:\Users\dev\proj`},
 		{"file:///home/dev/proj", "/home/dev/proj"},
 		{"file:///home/dev/my%20proj", "/home/dev/my proj"},
 		{"https://example.com/x", ""},
@@ -390,7 +392,7 @@ func TestLookupConversation(t *testing.T) {
 		{"nowhere", "", ""},
 	}
 	for _, c := range cases {
-		cwd, title := lookupConversation(data, c.id)
+		cwd, title, _ := lookupConversation(data, c.id)
 		if cwd != c.wantCWD || title != c.wantTitle {
 			t.Errorf("%s: got (%q, %q), want (%q, %q)", c.id, cwd, title, c.wantCWD, c.wantTitle)
 		}
@@ -401,7 +403,7 @@ func TestLookupConversation(t *testing.T) {
 // leave an empty database behind in Antigravity's folder.
 func TestLookupConversationWithNoFiles(t *testing.T) {
 	data := t.TempDir()
-	if cwd, title := lookupConversation(data, "any"); cwd != "" || title != "" {
+	if cwd, title, _ := lookupConversation(data, "any"); cwd != "" || title != "" {
 		t.Errorf("got (%q, %q), want nothing", cwd, title)
 	}
 	if entries, _ := os.ReadDir(data); len(entries) != 0 {
@@ -420,7 +422,7 @@ func TestLookupConversationSurvivesAnUnknownSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	if cwd, title := lookupConversation(data, "any"); cwd != "" || title != "" {
+	if cwd, title, _ := lookupConversation(data, "any"); cwd != "" || title != "" {
 		t.Errorf("got (%q, %q), want nothing", cwd, title)
 	}
 }

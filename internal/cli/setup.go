@@ -95,8 +95,9 @@ func setup(o setupOptions) error {
 	}
 
 	hasClaude, hasCodex := agentcfg.HasClaude(o.Home), agentcfg.HasCodex(o.Home)
-	if !hasClaude && !hasCodex {
-		say("no supported agent found: looked for Claude Code (~/.claude) and Codex (~/.codex)")
+	hasAntigravity := agentcfg.HasAntigravity(o.Home)
+	if !hasClaude && !hasCodex && !hasAntigravity {
+		say("no supported agent found: looked for Claude Code (~/.claude), Codex (~/.codex) and Antigravity (~/.gemini/antigravity-cli or ~/.gemini/antigravity)")
 	}
 
 	if hasClaude {
@@ -153,6 +154,17 @@ func setup(o setupOptions) error {
 		got := append(migrated, added...)
 		if len(got) == 0 {
 			say("Codex: already connected")
+		}
+		changes = append(changes, got...)
+	}
+
+	// Antigravity never had a `ctx` registration, so there is nothing to
+	// move over. Its problems come back as changes to make by hand, never as
+	// an error: see EnsureAntigravity.
+	if hasAntigravity {
+		got := agentcfg.EnsureAntigravity(o.Home, o.Run, o.Exe, o.DryRun)
+		if len(got) == 0 {
+			say("Antigravity CLI: already connected")
 		}
 		changes = append(changes, got...)
 	}
@@ -259,7 +271,7 @@ func firstIngest() (string, error) {
 	for _, src := range agentSources {
 		results, err := ingest.RunAll(db, src.newAdapter, src.root(home))
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", src.name, err)
+			return "", fmt.Errorf("%s (%s): %w", src.name, src.root(home), err)
 		}
 		for _, r := range results {
 			if r.Err != nil {

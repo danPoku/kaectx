@@ -4,7 +4,7 @@
 
 ### One local memory for every coding agent on your machine.
 
-**Claude Code and Codex can search each other's past sessions. Nothing leaves the machine it runs on.**
+**Claude Code, Codex and Antigravity CLI can search each other's past sessions. Nothing leaves the machine it runs on.**
 
 [![Release](https://img.shields.io/github/v/release/danPoku/kae?label=release&color=2ea44f)](https://github.com/danPoku/kae/releases/latest)
 [![MCP](https://img.shields.io/badge/MCP-15%20tools-6f42c1)](#tools)
@@ -63,8 +63,8 @@ useful as snapshots of the original local-search release.
 
 ## What it does
 
-- Reads Claude Code, Codex CLI and Antigravity CLI session logs and stores
-  them in `~/.kae/kae.db`.
+- Reads Claude Code, Codex CLI and Antigravity (CLI and desktop app) session
+  logs and stores them in `~/.kae/kae.db`.
 - Splits each session into retrieval units: one user turn plus the assistant's
   reply, with tool noise trimmed.
 - Searches them by keyword (SQLite FTS5) and, if you run a local embedding
@@ -76,8 +76,8 @@ useful as snapshots of the original local-search release.
   own timestamps, when its working directory is a git checkout.
 - Explains a file from memory: which sessions touched it, what actions they
   took, and where to open the relevant exchange.
-- Serves the history over MCP, so Claude Code, Codex, or any MCP client can
-  search it, page through a session, and save notes.
+- Serves the history over MCP, so Claude Code, Codex, Antigravity CLI, or any
+  MCP client can search it, page through a session, and save notes.
 - Redacts API keys and similar secrets before anything is written to disk,
   and can re-scan the stored history for anything the rules would now catch.
 - Records which search results agents opened and whether they helped, and can
@@ -235,9 +235,9 @@ tools for cgo:
 xcode-select --install
 ```
 
-Session logs are read from `~/.claude/projects`, `~/.codex/sessions` and
-`~/.gemini/antigravity-cli/brain`, and the database is `~/.kae/kae.db`, as on
-Linux.
+Session logs are read from `~/.claude/projects`, `~/.codex/sessions`,
+`~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` (the
+Antigravity desktop app), and the database is `~/.kae/kae.db`, as on Linux.
 
 For semantic search:
 
@@ -258,8 +258,8 @@ kae setup                         # connects your agents, ingests their history,
 kae search "refresh token race"   # searches the project you are standing in
 ```
 
-`kae setup` finds Claude Code and Codex on the machine, registers kae's MCP
-server with each, creates the database, reads the session logs the agents
+`kae setup` finds Claude Code, Codex and Antigravity CLI on the machine,
+registers kae's MCP server with each, creates the database, reads the session logs the agents
 have already written, and offers to run the daemon as a background service.
 It asks before the two optional changes (Codex's approval mode, and the
 service), and it is safe to run again: a second run changes nothing and says
@@ -440,7 +440,14 @@ path of the `kae` binary, because an agent's `PATH` is often not your shell's.
   `~/.codex/config.toml`, leaving every other line as it was and keeping a
   copy as `config.toml.kae-backup`. It asks before adding
   `default_tools_approval_mode = "approve"`.
-- An older `ctx` registration in either is replaced, as
+- **Antigravity** (found by `~/.gemini/antigravity-cli`, or the desktop
+  app's `~/.gemini/antigravity`): runs
+  `agy mcp add kae -- <path to kae> mcp`, which records the server in
+  `~/.gemini/config/mcp_config.json`. kae only reads that file, to see
+  whether kae is already there. If the `agy` command is not on `PATH`, setup
+  prints the command for you to run. The Antigravity desktop app reads the
+  same file, so it can use kae's tools too, from its next new chat.
+- An older `ctx` registration in Claude Code or Codex is replaced, as
   `kae migrate-agents` does.
 
 By hand, Claude Code:
@@ -460,6 +467,18 @@ args = ["mcp"]
 `codex exec` runs without a person to click "approve", so a tool call to kae is
 refused unless you also add `default_tools_approval_mode = "approve"` under that
 same table. Interactive Codex asks instead.
+
+Antigravity CLI:
+
+```
+agy mcp add kae -- kae mcp
+```
+
+Interactive Antigravity asks before each kae tool call. `agy -p` (print
+mode) cannot ask, so it refuses them unless an allow rule covers MCP tools,
+for example `"permissions": {"allow": ["mcp(*)"]}` passed with `--settings`.
+`mcp(kae)` does not match (checked with Antigravity CLI 1.5.16). Setup does
+not add a rule.
 
 Agents that were already running keep the old `kae mcp` process until you start
 a new chat.
@@ -894,7 +913,7 @@ way.
 
 ## Limitations
 
-- Only Claude Code, Codex CLI and Antigravity CLI are read. Adapters for other
+- Only Claude Code, Codex CLI and Antigravity are read. Adapters for other
   agents don't exist yet. Ingest has been checked against logs from Claude Code
   2.1.278, codex-cli 0.153.0 and Antigravity CLI 1.5.16 (Windows only for
   Antigravity). These formats are undocumented and change without notice,
@@ -902,13 +921,18 @@ way.
   recognise (`kae doctor`, and the MCP `index.warning`), but it cannot read
   them until the adapter is updated, and a change inside a type it does know
   is not detected.
-- Antigravity CLI (`agy`, Google's replacement for Gemini CLI) is read but not
-  connected: `kae setup` does not register kae's MCP server with it, so its
-  sessions are searchable from Claude Code and Codex while Antigravity itself
-  cannot search yet. Its sessions carry no CLI version, a file it deletes
-  through a shell command is not recorded as touched, and the Antigravity
-  desktop app's own folder (`~/.gemini/antigravity`) is not read. Gemini CLI
-  logs are not read either.
+- Antigravity CLI (`agy`, Google's replacement for Gemini CLI) is read and
+  connected, but its session-start brief is not set up, and where it keeps
+  MCP registrations (`~/.gemini/config/mcp_config.json`) was read on Windows
+  only. If Linux or macOS keep them elsewhere, `kae setup` cannot see that kae
+  is already there and runs `agy mcp add` on every run. That is harmless,
+  because the command replaces the entry, but setup then reports a change
+  each time. Its sessions carry no CLI version, and a file it deletes
+  through a shell command is not recorded as touched. The Antigravity
+  desktop app's conversations (`~/.gemini/antigravity/brain`) are read too,
+  with the same adapter and filed as agent `antigravity`; their format was
+  checked against one real conversation, on Windows. Gemini CLI logs are not
+  read.
 - kaectx reads logs from the environment where it runs. A native Windows
   process reads Windows agent logs and `%USERPROFILE%\.kae\kae.db`; a Linux or
   WSL process reads Linux agent logs and `~/.kae/kae.db`. The catalogues are

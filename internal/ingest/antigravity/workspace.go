@@ -32,13 +32,18 @@ import (
 //     conversationId. Used only when the database gives no folder. It never
 //     lists a headless run, and misses a conversation with one prompt.
 //
+// owner is the data folder Antigravity says keeps the conversation
+// (app_data_dir, e.g. "antigravity-cli"), or "" when it does not say. The
+// desktop app's index lists the CLI's conversations too, each with the CLI's
+// folder as its owner; see Adapter.foreign.
+//
 // Nothing here writes to Antigravity's files.
-func lookupConversation(dataDir, id string) (cwd, title string) {
-	cwd, title = fromSummaries(filepath.Join(dataDir, "conversation_summaries.db"), id)
+func lookupConversation(dataDir, id string) (cwd, title, owner string) {
+	cwd, title, owner = fromSummaries(filepath.Join(dataDir, "conversation_summaries.db"), id)
 	if cwd == "" {
 		cwd = fromHistory(filepath.Join(dataDir, "history.jsonl"), id)
 	}
-	return cwd, title
+	return cwd, title, owner
 }
 
 // fromSummaries reads one row of Antigravity's summaries database.
@@ -53,9 +58,9 @@ func lookupConversation(dataDir, id string) (cwd, title string) {
 // Any failure (no file, a locked file, a table renamed by a newer version)
 // returns nothing instead of an error. A conversation with no project is
 // still searchable; a failed ingest is not.
-func fromSummaries(dbPath, id string) (cwd, title string) {
+func fromSummaries(dbPath, id string) (cwd, title, owner string) {
 	if _, err := os.Stat(dbPath); err != nil {
-		return "", "" // also stops SQLite creating an empty file there
+		return "", "", "" // also stops SQLite creating an empty file there
 	}
 	// A URI, so mode=ro is honoured and a path containing "?" or "#" is
 	// not misread. filepath.ToSlash turns C:\x into C:/x; the leading slash
@@ -67,27 +72,31 @@ func fromSummaries(dbPath, id string) (cwd, title string) {
 	dsn := (&url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro&_busy_timeout=500"}).String()
 	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
 	defer db.Close()
+
+	// A query of its own, so a version whose table lacks the column (the
+	// fixtures for #73 were cut before it was noticed) still gives a folder.
+	_ = db.QueryRow(`SELECT app_data_dir FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&owner)
 
 	var uris string
 	err = db.QueryRow(`SELECT workspace_uris, title FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&uris, &title)
 	if err != nil {
-		return "", ""
+		return "", "", owner
 	}
 	var list []string
 	if err := json.Unmarshal([]byte(uris), &list); err != nil {
-		return "", title
+		return "", title, owner
 	}
 	// A conversation can have several folders (agy --add-dir). The first is
 	// the one it was started in, and a session has one project.
 	for _, u := range list {
 		if p := pathFromFileURI(u); p != "" {
-			return p, title
+			return p, title, owner
 		}
 	}
-	return "", title
+	return "", title, owner
 }
 
 // fromHistory scans the prompt history for a line naming this conversation.
