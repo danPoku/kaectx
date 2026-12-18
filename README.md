@@ -440,7 +440,8 @@ path of the `kae` binary, because an agent's `PATH` is often not your shell's.
   `~/.codex/config.toml`, leaving every other line as it was and keeping a
   copy as `config.toml.kae-backup`. It asks before adding
   `default_tools_approval_mode = "approve"`.
-- **Antigravity CLI** (found by `~/.gemini/antigravity-cli`): runs
+- **Antigravity** (found by `~/.gemini/antigravity-cli`, or the desktop
+  app's `~/.gemini/antigravity`): runs
   `agy mcp add kae -- <path to kae> mcp`, which records the server in
   `~/.gemini/config/mcp_config.json`. kae only reads that file, to see
   whether kae is already there. If the `agy` command is not on `PATH`, setup

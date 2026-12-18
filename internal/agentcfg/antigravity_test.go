@@ -135,22 +135,26 @@ func TestEnsureAntigravity(t *testing.T) {
 }
 
 func TestHasAntigravity(t *testing.T) {
-	home := t.TempDir()
-	if HasAntigravity(home) {
+	if HasAntigravity(t.TempDir()) {
 		t.Fatal("empty home reported as having Antigravity")
 	}
-	// The desktop app's folder alone does not count: it is a different
-	// program, and setup registers through the CLI's own command.
-	if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity"), 0700); err != nil {
+	// Either folder counts: the CLI's, or the desktop app's alone (it reads
+	// the same mcp_config.json, so registering kae connects it too).
+	for _, dir := range []func(string) string{AntigravityDir, AntigravityAppDir} {
+		home := t.TempDir()
+		if err := os.MkdirAll(dir(home), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if !HasAntigravity(home) {
+			t.Errorf("%s not detected", dir(home))
+		}
+	}
+	// Another tool's folder under ~/.gemini does not.
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "tmp"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if HasAntigravity(home) {
-		t.Fatal("the desktop app's folder was taken for the CLI")
-	}
-	if err := os.MkdirAll(AntigravityDir(home), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if !HasAntigravity(home) {
-		t.Fatal("~/.gemini/antigravity-cli not detected")
+		t.Error("~/.gemini alone taken for Antigravity")
 	}
 }

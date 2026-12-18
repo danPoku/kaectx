@@ -6,6 +6,7 @@ package daemon_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -220,5 +221,46 @@ func TestRunIngestsAntigravityTranscriptAndIgnoresItsNeighbours(t *testing.T) {
 	var id string
 	if err := db.QueryRow(`SELECT id FROM sessions`).Scan(&id); err != nil || id != "antigravity:conv-1" {
 		t.Errorf("session id = %q, %v; want antigravity:conv-1", id, err)
+	}
+}
+
+// The CLI's folder and the desktop app's are two roots of one agent. The
+// daemon watches both and ingests a conversation that appears in either,
+// each under its own id.
+func TestRunWatchesTwoRootsOfOneAgent(t *testing.T) {
+	db := openTestDB(t)
+	base := t.TempDir()
+	roots := []string{filepath.Join(base, "antigravity-cli", "brain"), filepath.Join(base, "antigravity", "brain")}
+	var sources []daemon.Source
+	for _, root := range roots {
+		if err := os.MkdirAll(root, 0755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		sources = append(sources, daemon.Source{Agent: "antigravity", Root: root, NewAdapter: func() ingest.Adapter { return antigravity.New() }})
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go daemon.Run(ctx, db, sources, time.Hour, 20*time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+
+	line := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-18T19:09:48Z","content":"<USER_REQUEST>\nhello\n</USER_REQUEST>"}` + "\n"
+	for i, root := range roots {
+		logs := filepath.Join(root, fmt.Sprintf("conv-%d", i+1), ".system_generated", "logs")
+		if err := os.MkdirAll(logs, 0755); err != nil {
+			t.Fatalf("mkdir conversation: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(logs, antigravity.TranscriptName), []byte(line), 0644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	waitForSessionCount(t, db, 2, 3*time.Second)
+	var ids string
+	if err := db.QueryRow(`SELECT group_concat(id, ',') FROM (SELECT id FROM sessions ORDER BY id)`).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if ids != "antigravity:conv-1,antigravity:conv-2" {
+		t.Errorf("sessions = %q, want one from each root", ids)
 	}
 }

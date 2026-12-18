@@ -80,12 +80,14 @@ func fileURI(dir string) string {
 // encodedFileURI spells a folder the way the desktop app stores it in
 // workspace_uris, with a drive letter's colon percent-encoded:
 // file:///c%3A/Users/dev/proj. The CLI writes file:///C:/Users/dev/proj.
+// The project is the same either way: it is found from the git checkout.
 func encodedFileURI(dir string) string {
 	u := fileURI(dir)
 	// Only a drive letter's colon: "file://" + "/C:/..." -> "/C%3A/...". A
 	// Linux path has none and is returned as the CLI would write it.
 	if rest := strings.TrimPrefix(u, "file://"); len(rest) >= 3 && rest[2] == ':' {
-		return "file://" + rest[:2] + "%3A" + rest[3:]
+		// The real app writes the drive letter in lower case too.
+		return "file://" + strings.ToLower(rest[:2]) + "%3A" + rest[3:]
 	}
 	return u
 }
@@ -551,5 +553,57 @@ func TestAntigravityDesktopAndCLIShareAProject(t *testing.T) {
 	}
 	if session != "antigravity:"+agyDesktopConv {
 		t.Errorf("search found %q, want the desktop conversation", session)
+	}
+}
+
+// If a transcript ever turns up in a folder that Antigravity's own index
+// says is not the conversation's (app_data_dir), it is skipped: the owning
+// folder's copy is the one stored, so the conversation is never stored twice
+// under one session id.
+func TestAntigravityTranscriptInAnotherFoldersKeepingIsSkipped(t *testing.T) {
+	db := openTestDB(t)
+	desktop := copyAgyFolder(t, "antigravity")
+	sdb, err := sql.Open("sqlite3", filepath.Join(desktop, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The real table's app_data_dir column; here the desktop app's index
+	// says the CLI's folder keeps this conversation.
+	if _, err := sdb.Exec(`CREATE TABLE conversation_summaries (
+	        conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT "",
+	        workspace_uris text NOT NULL, app_data_dir text)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sdb.Exec(`INSERT INTO conversation_summaries VALUES (?, '', '["file:///home/dev/proj"]', 'antigravity-cli')`, agyDesktopConv); err != nil {
+		t.Fatal(err)
+	}
+	sdb.Close()
+
+	results, err := ingest.RunAll(db, newAntigravity, filepath.Join(desktop, "brain"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Err != nil {
+		t.Fatalf("want the transcript read without error, got %+v", results)
+	}
+	if n := count(t, db, `SELECT count(*) FROM sessions`); n != 0 {
+		t.Errorf("%d sessions stored from a transcript another folder owns, want 0", n)
+	}
+	if n := count(t, db, `SELECT count(*) FROM unknown_line_types`); n != 0 {
+		t.Errorf("%d line types reported unknown; skipping a foreign copy is not an unknown line", n)
+	}
+
+	// Said to be its own, the same transcript is read.
+	sdb, _ = sql.Open("sqlite3", filepath.Join(desktop, "conversation_summaries.db"))
+	if _, err := sdb.Exec(`UPDATE conversation_summaries SET app_data_dir = 'antigravity'`); err != nil {
+		t.Fatal(err)
+	}
+	sdb.Close()
+	db2 := openTestDB(t)
+	if _, err := ingest.RunAll(db2, newAntigravity, filepath.Join(desktop, "brain")); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db2, `SELECT count(*) FROM sessions`); n != 1 {
+		t.Errorf("%d sessions stored from the desktop app's own transcript, want 1", n)
 	}
 }

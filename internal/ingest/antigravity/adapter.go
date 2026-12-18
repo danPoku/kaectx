@@ -10,8 +10,13 @@
 // headless (`agy -p`) conversation in a scratch folder. Nothing is assumed
 // from documentation.
 //
-// Where the files are. The CLI keeps its data in ~/.gemini/antigravity-cli.
-// Each conversation has a folder named by its id:
+// Where the files are. The CLI keeps its data in ~/.gemini/antigravity-cli,
+// and the desktop app in ~/.gemini/antigravity, in the same layout and the
+// same transcript format (checked against one real desktop conversation; its
+// command results add an exit_code field, which is not read). The same
+// adapter reads both: everything it needs besides the transcript is found
+// from the transcript's own path. Each conversation has a folder named by
+// its id:
 //
 //	brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl
 //
@@ -49,12 +54,17 @@
 // ERROR_MESSAGE. Any other is reported as unknown, not guessed at. Tools
 // seen: run_command, read_file, write_file, edit_file.
 //
+// Sessions from both folders are filed as agent "antigravity". A
+// conversation lives in one folder only: the desktop app's index lists the
+// CLI's conversations too, but with app_data_dir "antigravity-cli", and
+// their transcripts stay in the CLI's folder. Should a transcript ever turn
+// up in a folder its index row says is not its own, it is skipped (see
+// foreign), so one conversation is never stored twice.
+//
 // Not verified, because no real file showed it: whether a step is ever
 // written before it finishes and rewritten later (every line seen had status
-// DONE or ERROR); subagent conversations (the database has a
-// parent_conversation_id column, always empty here); and the desktop app's
-// folder, ~/.gemini/antigravity, which has the same layout but held no
-// conversations on the machine this was built on. The transcript does not
+// DONE or ERROR); and subagent conversations (the database has a
+// parent_conversation_id column, always empty here). The transcript does not
 // record the CLI version, so sessions.version stays empty.
 package antigravity
 
@@ -85,6 +95,13 @@ type Adapter struct {
 	looked bool
 	cwd    string
 	title  string
+	// foreign is true when Antigravity's index says this conversation
+	// belongs to another data folder (app_data_dir) than the one its
+	// transcript was found in. Every line is then skipped: the owning
+	// folder's copy is the one stored. Like a branch office that finds
+	// another branch's file in its cabinet and leaves it for them, rather
+	// than filing a duplicate claim.
+	foreign bool
 
 	// pending holds the ids given to the latest step's tool calls that have
 	// not had a result yet, oldest first. See the package doc, point 3.
@@ -164,7 +181,12 @@ func (a *Adapter) ParseLine(raw []byte) (ingest.ParseResult, error) {
 	}
 	if !a.looked {
 		a.looked = true
-		a.cwd, a.title = lookupConversation(a.dataDir, a.sessionID)
+		var owner string
+		a.cwd, a.title, owner = lookupConversation(a.dataDir, a.sessionID)
+		a.foreign = owner != "" && !strings.EqualFold(owner, filepath.Base(a.dataDir))
+	}
+	if a.foreign {
+		return ingest.ParseResult{Skip: true}, nil
 	}
 	upd := ingest.SessionUpdate{
 		NativeID: a.sessionID, CWD: a.cwd, Title: a.title,

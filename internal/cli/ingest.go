@@ -120,7 +120,7 @@ func runIngest(args []string) error {
 	for _, src := range agentSources {
 		results, err := ingest.RunAll(db, src.newAdapter, src.root(home))
 		if err != nil {
-			return fmt.Errorf("%s: %w", src.name, err)
+			return fmt.Errorf("%s (%s): %w", src.name, src.root(home), err)
 		}
 		for _, r := range results {
 			if r.Err != nil {

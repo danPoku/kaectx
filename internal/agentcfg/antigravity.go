@@ -46,11 +46,23 @@ func AntigravityConfigPath(home string) string {
 	return filepath.Join(home, ".gemini", "config", "mcp_config.json")
 }
 
-// HasAntigravity reports whether Antigravity CLI has been used on this
-// machine.
+// AntigravityAppDir is the folder the Antigravity desktop app keeps its
+// data in, beside the CLI's.
+func AntigravityAppDir(home string) string {
+	return filepath.Join(home, ".gemini", "antigravity")
+}
+
+// HasAntigravity reports whether Antigravity, the CLI or the desktop app,
+// has been used on this machine. Either counts: the desktop app reads the
+// same mcp_config.json that `agy mcp add` writes, so one registration
+// connects both, and kae reads both folders' conversations.
 func HasAntigravity(home string) bool {
-	_, err := os.Stat(AntigravityDir(home))
-	return err == nil
+	for _, dir := range []string{AntigravityDir(home), AntigravityAppDir(home)} {
+		if _, err := os.Stat(dir); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // antigravityConfig is the part of mcp_config.json this package reads.
