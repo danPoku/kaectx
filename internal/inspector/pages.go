@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/danPoku/kaectx/internal/redact"
 	"github.com/danPoku/kaectx/internal/search"
 	"github.com/danPoku/kaectx/internal/store"
 )
@@ -517,8 +518,10 @@ func (s *Server) do(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "a note needs a title and a known kind", http.StatusBadRequest)
 			return
 		}
+		// A person editing a note can paste a token as easily as an agent can
+		// quote one, so the form is redacted like every other note writer.
 		res, err := s.db.Exec(`UPDATE notes SET title = ?, body = ?, kind = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?`,
-			title, r.PostFormValue("body"), kind, intParam(r, "id"))
+			redact.Redact(title), redact.Redact(r.PostFormValue("body")), kind, intParam(r, "id"))
 		if err != nil {
 			fail(w, err)
 			return

@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/danPoku/kaectx/internal/brief"
+	"github.com/danPoku/kaectx/internal/redact"
 )
 
 // Author is the notes.agent value for handoffs this package writes, which
@@ -243,8 +244,12 @@ func Save(db *sql.DB, projectID int64, n Note) (id, superseded int64, err error)
 		return 0, 0, err
 	}
 
+	// Build quotes only stored, already-redacted data, but Save takes any
+	// Note, so it redacts again rather than trust every caller to have come
+	// through Build. Redacting redacted text changes nothing.
 	res, err := tx.Exec(`INSERT INTO notes(project_id, session_id, anchor_seq, agent, kind, title, body, tags)
-		VALUES (?, ?, ?, ?, 'todo', ?, ?, ?)`, projectID, n.SessionID, n.AnchorSeq, Author, n.Title, n.Body, string(tags))
+		VALUES (?, ?, ?, ?, 'todo', ?, ?, ?)`, projectID, n.SessionID, n.AnchorSeq, Author,
+		redact.Redact(n.Title), redact.Redact(n.Body), string(tags))
 	if err != nil {
 		return 0, 0, err
 	}

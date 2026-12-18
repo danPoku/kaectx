@@ -241,6 +241,29 @@ func TestNoteEditAndDelete(t *testing.T) {
 	}
 }
 
+// A token pasted into the note editor is stored redacted, like a note an
+// agent saves (#115).
+func TestNoteEditIsRedacted(t *testing.T) {
+	s, db := newServer(t, true)
+	const awsKey = "AKIAIOSFODNN7EXAMPLE"
+	res, _ := call(t, s, "POST", s.path("do"), url.Values{
+		"action": {"note-save"}, "id": {"1"}, "kind": {"gotcha"},
+		"title": {"Rotated " + awsKey},
+		"body":  {"Old value:\nAWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"},
+	}, nil)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save: status %d", res.StatusCode)
+	}
+	var title, bodyText string
+	db.QueryRow(`SELECT title, body FROM notes WHERE id = 1`).Scan(&title, &bodyText)
+	if title != "Rotated [REDACTED]" {
+		t.Errorf("title = %q, want the key redacted", title)
+	}
+	if bodyText != "Old value:\nAWS_SECRET_ACCESS_KEY=[REDACTED]" {
+		t.Errorf("body = %q, want the env value redacted", bodyText)
+	}
+}
+
 func TestForgetAndExcludeThroughThePages(t *testing.T) {
 	s, db := newServer(t, true)
 

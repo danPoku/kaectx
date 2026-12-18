@@ -69,6 +69,59 @@ func noteCount(t *testing.T, db *sql.DB) int {
 	return n
 }
 
+// TestSaveNoteRedactsSecrets: a note that quotes a secret is stored with the
+// secret replaced, in its title, body and tags alike, and the secret cannot
+// be found through the search index either (#115).
+func TestSaveNoteRedactsSecrets(t *testing.T) {
+	cs, db := testServer(t)
+	const (
+		awsKey  = "AKIAIOSFODNN7EXAMPLE"
+		apiKey  = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
+		ghToken = "ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	)
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	callTool(t, cs, "save_note", map[string]any{
+		"kind":  "gotcha",
+		"title": "Deploy failed: key " + awsKey + " was revoked",
+		"body":  "The staging env had\nANTHROPIC_API_KEY=" + apiKey + "\nset from the old vault.",
+		"tags":  []string{"deploy", ghToken},
+	}, &out)
+	if out.ID == 0 {
+		t.Fatal("save_note returned id=0")
+	}
+
+	var title, body, tags string
+	if err := db.QueryRow(`SELECT title, body, tags FROM notes WHERE id = ?`, out.ID).Scan(&title, &body, &tags); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{awsKey, apiKey, ghToken} {
+		if stored := title + "\n" + body + "\n" + tags; strings.Contains(stored, secret) {
+			t.Errorf("secret %q stored unredacted:\n%s", secret, stored)
+		}
+	}
+	// The context around a secret is what makes a note useful, so only the
+	// secret goes.
+	if !strings.Contains(title, "Deploy failed: key [REDACTED] was revoked") {
+		t.Errorf("title = %q, want the key replaced and the rest kept", title)
+	}
+	if !strings.Contains(body, "ANTHROPIC_API_KEY=[REDACTED]") {
+		t.Errorf("body = %q, want the env value replaced and its name kept", body)
+	}
+	if !strings.Contains(tags, `"deploy"`) {
+		t.Errorf("tags = %s, want the ordinary tag kept", tags)
+	}
+
+	var hits int
+	if err := db.QueryRow(`SELECT count(*) FROM notes_fts WHERE notes_fts MATCH ?`, `"`+awsKey+`"`).Scan(&hits); err != nil {
+		t.Fatal(err)
+	}
+	if hits != 0 {
+		t.Errorf("the search index still finds the AWS key in %d note(s)", hits)
+	}
+}
+
 // TestSaveNoteSupersedes: saving B with supersedes=A retires A, and a search
 // that matches both returns only B.
 func TestSaveNoteSupersedes(t *testing.T) {

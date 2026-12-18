@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/danPoku/kaectx/internal/redact"
 	"github.com/danPoku/kaectx/internal/store"
 	"github.com/danPoku/kaectx/queries"
 )
@@ -65,9 +66,14 @@ func (s *server) saveNote(_ context.Context, req *mcp.CallToolRequest, args save
 		agent = ci.Name
 	}
 
-	tags := args.Tags
-	if tags == nil {
-		tags = []string{}
+	// Redact before storing, as ingest does for every message. A note is
+	// written by an agent mid-task, and an agent recording "the deploy failed
+	// because STRIPE_KEY=... was wrong" has just quoted a secret. Tags get
+	// the same pass: they are free text too, and they are searched.
+	title, body := redact.Redact(args.Title), redact.Redact(args.Body)
+	tags := make([]string, len(args.Tags))
+	for i, tag := range args.Tags {
+		tags[i] = redact.Redact(tag)
 	}
 	tagsJSON, err := json.Marshal(tags)
 	if err != nil {
@@ -102,7 +108,7 @@ func (s *server) saveNote(_ context.Context, req *mcp.CallToolRequest, args save
 	// reliable id to attach here without guessing.
 	res, err := tx.Exec(sqlText,
 		sql.Named("project_id", s.projectID), sql.Named("session_id", nil), sql.Named("agent", agent),
-		sql.Named("kind", args.Kind), sql.Named("title", args.Title), sql.Named("body", args.Body),
+		sql.Named("kind", args.Kind), sql.Named("title", title), sql.Named("body", body),
 		sql.Named("tags", string(tagsJSON)))
 	if err != nil {
 		return nil, saveNoteResult{}, err
