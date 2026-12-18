@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danPoku/kaectx/internal/ingest"
+	"github.com/danPoku/kaectx/internal/ingest/antigravity"
 	"github.com/danPoku/kaectx/internal/store"
 )
 
@@ -114,6 +116,82 @@ func TestMessagesRepairReclassifiesRechunksAndRetitles(t *testing.T) {
 	}
 	if again.Reclassed+again.Recovered+again.Expanded+again.Sessions+again.Titled != 0 {
 		t.Errorf("second run = %+v, want nothing left to do", again)
+	}
+}
+
+// Antigravity sessions are re-read like any other agent's (#116). Its lines
+// carry no conversation id, so before the fix every one of them came back
+// unparseable and nothing in them could be repaired.
+func TestMessagesRepairRereadsAntigravity(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "ctx.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := store.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join("..", "ingest", "antigravity", "testdata", "antigravity-cli", "brain")
+	results, err := ingest.RunAll(db, func() ingest.Adapter { return antigravity.New() }, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results {
+		if r.Err != nil {
+			t.Fatalf("ingest %s: %v", r.Path, r.Err)
+		}
+	}
+
+	// A fresh ingest is already what the current adapter reads, so a repair
+	// examines every user turn and event, can read all of them, and changes
+	// nothing.
+	res, err := Messages(db, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Examined == 0 {
+		t.Fatal("repair examined no Antigravity messages; the fixture should hold user turns")
+	}
+	if res.Unparseable != 0 || res.Reclassed != 0 || res.Recovered != 0 || res.Expanded != 0 {
+		t.Fatalf("repair of a fresh Antigravity ingest = %+v, want every message readable and unchanged", res)
+	}
+
+	// A user turn and a system event stored wrongly by an older build are put
+	// right from their raw lines, which proves each line really was re-read.
+	// Both kinds matter: repair re-reads exactly these two, and both must
+	// parse with no memory of the steps before them.
+	stale := func(role, kind string) (id int64, want string) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT m.id, m.content FROM messages m JOIN sessions s ON s.id = m.session_id
+			WHERE s.agent = 'antigravity' AND m.role = ? AND m.kind = ? ORDER BY m.id LIMIT 1`, role, kind).Scan(&id, &want); err != nil {
+			t.Fatalf("find an Antigravity %s/%s message: %v", role, kind, err)
+		}
+		if _, err := db.Exec(`UPDATE messages SET content = 'stale reading' WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+		return id, want
+	}
+	turnID, turnWant := stale("user", "text")
+	eventID, eventWant := stale("system", "event")
+
+	res, err = Messages(db, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Recovered != 1 || res.Expanded != 1 || res.Unparseable != 0 {
+		t.Fatalf("repair after a stale user turn and event = %+v, want 1 recovered, 1 expanded, none unparseable", res)
+	}
+	for _, c := range []struct {
+		id   int64
+		want string
+	}{{turnID, turnWant}, {eventID, eventWant}} {
+		var got string
+		if err := db.QueryRow(`SELECT content FROM messages WHERE id = ?`, c.id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("message %d repaired to %q, want %q", c.id, got, c.want)
+		}
 	}
 }
 

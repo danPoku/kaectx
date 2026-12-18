@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/danPoku/kaectx/internal/ingest"
+	"github.com/danPoku/kaectx/internal/ingest/antigravity"
 	"github.com/danPoku/kaectx/internal/ingest/claudecode"
 	"github.com/danPoku/kaectx/internal/ingest/codex"
 	"github.com/danPoku/kaectx/internal/redact"
@@ -80,15 +81,21 @@ func Messages(db *sql.DB, dryRun bool) (MessagesResult, error) {
 }
 
 // parseRaw re-reads one stored raw line with the agent's current adapter.
-// A fresh adapter per line is fine: only Codex's is stateful, and only for
-// the session id and cwd, neither of which a message needs here.
-func parseRaw(agent string, raw []byte) (*ingest.RawMessage, bool) {
+// A fresh adapter per line is fine for the messages repair re-reads (user
+// turns and system events). Codex's adapter keeps the session id and cwd,
+// which a message does not need. Antigravity's needs the conversation id
+// before it reads any line, because its lines do not carry one, so it is
+// bound to the session's native id. Its other state, pairing tool calls with
+// results, never applies here.
+func parseRaw(agent, nativeID string, raw []byte) (*ingest.RawMessage, bool) {
 	var a ingest.Adapter
 	switch agent {
 	case "claude-code":
 		a = claudecode.New()
 	case "codex":
 		a = codex.New()
+	case "antigravity":
+		a = antigravity.ForConversation(nativeID)
 	default:
 		return nil, false
 	}
@@ -100,10 +107,10 @@ func parseRaw(agent string, raw []byte) (*ingest.RawMessage, bool) {
 }
 
 type storedMessage struct {
-	id                  int64
-	sessionID, agent    string
-	role, kind, content string
-	raw                 []byte
+	id                         int64
+	sessionID, agent, nativeID string
+	role, kind, content        string
+	raw                        []byte
 }
 
 // reclassifyMessages updates every user/system text message whose re-read
@@ -115,7 +122,7 @@ type storedMessage struct {
 // redaction.
 func reclassifyMessages(tx *sql.Tx, res *MessagesResult) (map[string]bool, error) {
 	rows, err := tx.Query(`
-		SELECT m.id, m.session_id, s.agent, m.role, m.kind, m.content, m.raw
+		SELECT m.id, m.session_id, s.agent, s.native_id, m.role, m.kind, m.content, m.raw
 		  FROM messages m
 		  JOIN sessions s ON s.id = m.session_id
 		 WHERE (m.role = 'user' AND m.kind = 'text')
@@ -127,7 +134,7 @@ func reclassifyMessages(tx *sql.Tx, res *MessagesResult) (map[string]bool, error
 	for rows.Next() {
 		var m storedMessage
 		var raw sql.NullString
-		if err := rows.Scan(&m.id, &m.sessionID, &m.agent, &m.role, &m.kind, &m.content, &raw); err != nil {
+		if err := rows.Scan(&m.id, &m.sessionID, &m.agent, &m.nativeID, &m.role, &m.kind, &m.content, &raw); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -142,7 +149,7 @@ func reclassifyMessages(tx *sql.Tx, res *MessagesResult) (map[string]bool, error
 	changed := map[string]bool{}
 	for _, m := range msgs {
 		res.Examined++
-		got, ok := parseRaw(m.agent, m.raw)
+		got, ok := parseRaw(m.agent, m.nativeID, m.raw)
 		if !ok {
 			res.Unparseable++
 			continue

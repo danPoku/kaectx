@@ -93,6 +93,18 @@ type Adapter struct {
 
 func New() *Adapter { return &Adapter{} }
 
+// ForConversation returns an adapter bound to the conversation with id, for
+// re-reading lines that are already stored, as `kae repair` does. A stored
+// line has no file path for BindFile to read the id from, but the session
+// row has it (sessions.native_id). The working folder and title are not
+// looked up: the session row already holds them, and a repair has no
+// business opening Antigravity's own database.
+//
+// Lines are still parsed one at a time with no memory of earlier steps, so
+// a tool result read this way is not paired with its call. Repair re-reads
+// only user turns and system events, which need no pairing.
+func ForConversation(id string) *Adapter { return &Adapter{sessionID: id, looked: true} }
+
 func (a *Adapter) Agent() string { return "antigravity" }
 
 // BindFile takes the conversation id from the transcript's location:
