@@ -58,6 +58,29 @@ func (m *fakeMachine) Run(name string, args ...string) (string, error) {
 			out, _ := json.Marshal(doc)
 			return "", os.WriteFile(path, out, 0600)
 		}
+	case "agy":
+		// mcp add NAME -- COMMAND ARGS..., applied the way agy 1.5.16 does:
+		// other entries kept, the new one enabled.
+		if len(args) >= 6 && args[1] == "add" && args[3] == "--" {
+			path := agentcfg.AntigravityConfigPath(m.home)
+			doc := map[string]any{}
+			if data, err := os.ReadFile(path); err == nil && len(bytes.TrimSpace(data)) > 0 {
+				if err := json.Unmarshal(data, &doc); err != nil {
+					return "", err
+				}
+			}
+			servers, _ := doc["mcpServers"].(map[string]any)
+			if servers == nil {
+				servers = map[string]any{}
+			}
+			servers[args[2]] = map[string]any{"command": args[4], "args": args[5:], "disabled": false}
+			doc["mcpServers"] = servers
+			out, _ := json.MarshalIndent(doc, "", "  ")
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				return "", err
+			}
+			return "", os.WriteFile(path, out, 0600)
+		}
 	case "reg":
 		if args[0] == "query" {
 			if m.runKey == "" {
@@ -316,5 +339,59 @@ func TestSetupInstallsTheServiceForEachSystem(t *testing.T) {
 				t.Fatalf("second run reinstalled the service: %v\n%s", m.calls, out)
 			}
 		})
+	}
+}
+
+// Antigravity CLI is registered through agy, an entry for another server
+// survives, and a second run finds kae there and changes nothing.
+func TestSetupConnectsAntigravity(t *testing.T) {
+	home := useHome(t)
+	if err := os.MkdirAll(agentcfg.AntigravityDir(home), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := agentcfg.AntigravityConfigPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := `{"mcpServers": {"web": {"disabled": false, "headers": {"X-Probe": "1"}, "serverUrl": "https://example.invalid/mcp"}}}`
+	if err := os.WriteFile(path, []byte(other), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := &fakeMachine{home: home}
+	exe := filepath.Join(home, "bin", "kae")
+	opts := setupOptions{Home: home, Exe: exe, GOOS: "linux", NoDaemon: true, Run: m}
+
+	out := runSetupWith(t, opts)
+	if !strings.Contains(out, `antigravity: registered MCP server "kae"`) {
+		t.Errorf("first run output:\n%s", out)
+	}
+	if strings.Contains(out, "no supported agent found") {
+		t.Errorf("Antigravity alone should count as a supported agent:\n%s", out)
+	}
+	if !m.ran("agy mcp add kae -- " + exe + " mcp") {
+		t.Errorf("agy was not asked to register kae: %v", m.calls)
+	}
+	var doc struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	data, _ := os.ReadFile(path)
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.MCPServers["web"]["serverUrl"] != "https://example.invalid/mcp" || doc.MCPServers["kae"]["command"] != exe {
+		t.Errorf("want the web entry kept and kae added:\n%s", data)
+	}
+
+	m.calls = nil
+	out = runSetupWith(t, opts)
+	if !strings.Contains(out, "Antigravity CLI: already connected") || !strings.Contains(out, "nothing to change") {
+		t.Errorf("second run output:\n%s", out)
+	}
+	if m.ran("agy") {
+		t.Errorf("second run called agy: %v", m.calls)
+	}
+	again, _ := os.ReadFile(path)
+	if !bytes.Equal(again, data) {
+		t.Errorf("second run changed mcp_config.json:\n%s", again)
 	}
 }

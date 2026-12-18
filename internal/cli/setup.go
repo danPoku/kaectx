@@ -95,8 +95,9 @@ func setup(o setupOptions) error {
 	}
 
 	hasClaude, hasCodex := agentcfg.HasClaude(o.Home), agentcfg.HasCodex(o.Home)
-	if !hasClaude && !hasCodex {
-		say("no supported agent found: looked for Claude Code (~/.claude) and Codex (~/.codex)")
+	hasAntigravity := agentcfg.HasAntigravity(o.Home)
+	if !hasClaude && !hasCodex && !hasAntigravity {
+		say("no supported agent found: looked for Claude Code (~/.claude), Codex (~/.codex) and Antigravity CLI (~/.gemini/antigravity-cli)")
 	}
 
 	if hasClaude {
@@ -153,6 +154,19 @@ func setup(o setupOptions) error {
 		got := append(migrated, added...)
 		if len(got) == 0 {
 			say("Codex: already connected")
+		}
+		changes = append(changes, got...)
+	}
+
+	// Antigravity never had a `ctx` registration, so there is nothing to
+	// move over: it is registered or it is not.
+	if hasAntigravity {
+		got, err := agentcfg.EnsureAntigravity(o.Home, o.Run, o.Exe, o.DryRun)
+		if err != nil {
+			return err
+		}
+		if len(got) == 0 {
+			say("Antigravity CLI: already connected")
 		}
 		changes = append(changes, got...)
 	}

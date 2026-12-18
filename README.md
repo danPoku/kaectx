@@ -258,8 +258,8 @@ kae setup                         # connects your agents, ingests their history,
 kae search "refresh token race"   # searches the project you are standing in
 ```
 
-`kae setup` finds Claude Code and Codex on the machine, registers kae's MCP
-server with each, creates the database, reads the session logs the agents
+`kae setup` finds Claude Code, Codex and Antigravity CLI on the machine,
+registers kae's MCP server with each, creates the database, reads the session logs the agents
 have already written, and offers to run the daemon as a background service.
 It asks before the two optional changes (Codex's approval mode, and the
 service), and it is safe to run again: a second run changes nothing and says
@@ -440,7 +440,12 @@ path of the `kae` binary, because an agent's `PATH` is often not your shell's.
   `~/.codex/config.toml`, leaving every other line as it was and keeping a
   copy as `config.toml.kae-backup`. It asks before adding
   `default_tools_approval_mode = "approve"`.
-- An older `ctx` registration in either is replaced, as
+- **Antigravity CLI** (found by `~/.gemini/antigravity-cli`): runs
+  `agy mcp add kae -- <path to kae> mcp`, which records the server in
+  `~/.gemini/config/mcp_config.json`. kae only reads that file, to see
+  whether kae is already there. If the `agy` command is not on `PATH`, setup
+  prints the command for you to run.
+- An older `ctx` registration in Claude Code or Codex is replaced, as
   `kae migrate-agents` does.
 
 By hand, Claude Code:
@@ -460,6 +465,18 @@ args = ["mcp"]
 `codex exec` runs without a person to click "approve", so a tool call to kae is
 refused unless you also add `default_tools_approval_mode = "approve"` under that
 same table. Interactive Codex asks instead.
+
+Antigravity CLI:
+
+```
+agy mcp add kae -- kae mcp
+```
+
+Interactive Antigravity asks before each kae tool call. `agy -p` (print
+mode) cannot ask, so it refuses them unless an allow rule covers MCP tools,
+for example `"permissions": {"allow": ["mcp(*)"]}` passed with `--settings`.
+`mcp(kae)` does not match (checked with Antigravity CLI 1.5.16). Setup does
+not add a rule.
 
 Agents that were already running keep the old `kae mcp` process until you start
 a new chat.
@@ -902,10 +919,9 @@ way.
   recognise (`kae doctor`, and the MCP `index.warning`), but it cannot read
   them until the adapter is updated, and a change inside a type it does know
   is not detected.
-- Antigravity CLI (`agy`, Google's replacement for Gemini CLI) is read but not
-  connected: `kae setup` does not register kae's MCP server with it, so its
-  sessions are searchable from Claude Code and Codex while Antigravity itself
-  cannot search yet. Its sessions carry no CLI version, a file it deletes
+- Antigravity CLI (`agy`, Google's replacement for Gemini CLI) is read and
+  connected, but its session-start brief is not set up, and where it keeps
+  MCP registrations was read on Windows only. Its sessions carry no CLI version, a file it deletes
   through a shell command is not recorded as touched, and the Antigravity
   desktop app's own folder (`~/.gemini/antigravity`) is not read. Gemini CLI
   logs are not read either.

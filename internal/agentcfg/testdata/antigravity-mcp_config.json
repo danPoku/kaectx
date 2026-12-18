@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "kae-probe": {
+      "args": [
+        "mcp"
+      ],
+      "command": "kae",
+      "disabled": false,
+      "env": {
+        "KAE_PROBE": "1"
+      }
+    },
+    "web-probe": {
+      "disabled": false,
+      "headers": {
+        "X-Probe": "1"
+      },
+      "serverUrl": "https://example.invalid/mcp"
+    }
+  }
+}
