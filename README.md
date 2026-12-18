@@ -4,7 +4,7 @@
 
 ### One local memory for every coding agent on your machine.
 
-**Claude Code and Codex can search each other's past sessions. Nothing leaves the machine it runs on.**
+**Claude Code, Codex and Antigravity CLI can search each other's past sessions. Nothing leaves the machine it runs on.**
 
 [![Release](https://img.shields.io/github/v/release/danPoku/kae?label=release&color=2ea44f)](https://github.com/danPoku/kae/releases/latest)
 [![MCP](https://img.shields.io/badge/MCP-15%20tools-6f42c1)](#tools)
@@ -76,8 +76,8 @@ useful as snapshots of the original local-search release.
   own timestamps, when its working directory is a git checkout.
 - Explains a file from memory: which sessions touched it, what actions they
   took, and where to open the relevant exchange.
-- Serves the history over MCP, so Claude Code, Codex, or any MCP client can
-  search it, page through a session, and save notes.
+- Serves the history over MCP, so Claude Code, Codex, Antigravity CLI, or any
+  MCP client can search it, page through a session, and save notes.
 - Redacts API keys and similar secrets before anything is written to disk,
   and can re-scan the stored history for anything the rules would now catch.
 - Records which search results agents opened and whether they helped, and can
