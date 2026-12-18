@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/danPoku/kaectx/internal/brief"
+	"github.com/danPoku/kaectx/internal/redact"
 )
 
 // Author is the notes.agent value for handoffs this package writes, which
@@ -243,8 +244,20 @@ func Save(db *sql.DB, projectID int64, n Note) (id, superseded int64, err error)
 		return 0, 0, err
 	}
 
+	// Save takes any Note, so it redacts rather than trust every caller to
+	// have come through Build. Build's quoted transcript is already redacted,
+	// but the lines it adds itself (session id, file paths, branch, commits)
+	// were never put through the redactor. Hex hashes and UUIDs cannot trip
+	// its high-entropy fallback (they top out at about 4 bits per character,
+	// under its 4.3), and every adapter's session id is a UUID, so the
+	// get_session line survives. A very long
+	// path that mixes letters and digits can come close, and in the rare case
+	// it crosses, one line of the handoff is blanked. That is the redactor's
+	// trade everywhere: a lost line costs less than a leaked key.
+	// TestSaveKeepsABuiltHandoffIntact holds Save to this for a real session.
 	res, err := tx.Exec(`INSERT INTO notes(project_id, session_id, anchor_seq, agent, kind, title, body, tags)
-		VALUES (?, ?, ?, ?, 'todo', ?, ?, ?)`, projectID, n.SessionID, n.AnchorSeq, Author, n.Title, n.Body, string(tags))
+		VALUES (?, ?, ?, ?, 'todo', ?, ?, ?)`, projectID, n.SessionID, n.AnchorSeq, Author,
+		redact.Redact(n.Title), redact.Redact(n.Body), string(tags))
 	if err != nil {
 		return 0, 0, err
 	}

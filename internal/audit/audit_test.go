@@ -62,6 +62,40 @@ func TestSecretsFlagsResidualLeaksAndPassesRedactedText(t *testing.T) {
 	}
 }
 
+// A secret in a note's tags is reported: save_note stored tags unredacted
+// before #115, so a catalogue from then can hold one there.
+func TestSecretsScansNoteTags(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "ctx.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+	if _, err := store.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	fakeToken := "ghp_" + strings.Repeat("A", 36)
+	if _, err := db.Exec(`INSERT INTO notes(agent, kind, title, tags) VALUES ('test', 'fact', 'clean title', ?)`,
+		`["deploy","`+fakeToken+`"]`); err != nil {
+		t.Fatalf("insert note: %v", err)
+	}
+	rep, err := Secrets(db)
+	if err != nil {
+		t.Fatalf("Secrets: %v", err)
+	}
+	var tags Location
+	for _, l := range rep.Locations {
+		if l.Table == "notes" && l.Column == "tags" {
+			tags = l
+		}
+	}
+	if tags.Scanned != 1 || tags.Hits != 1 || tags.ByRule["github-token"] != 1 {
+		t.Errorf("notes.tags = %+v, want scanned 1, hits 1, github-token 1", tags)
+	}
+	if rep.Hits() != 1 {
+		t.Errorf("Hits = %d, want 1 (the tag only)", rep.Hits())
+	}
+}
+
 func TestSecretsOnEmptyDatabaseIsClean(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "ctx.db"))
 	if err != nil {

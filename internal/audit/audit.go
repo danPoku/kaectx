@@ -34,6 +34,9 @@ var targets = []target{
 	{"sessions", "summary", `SELECT rowid, id, NULL, summary FROM sessions WHERE summary IS NOT NULL`},
 	{"notes", "title", `SELECT id, session_id, NULL, title FROM notes`},
 	{"notes", "body", `SELECT id, session_id, NULL, body FROM notes`},
+	// Tags are free text an agent writes, stored as a JSON array; save_note
+	// did not redact them before #115, so older notes can hold a secret here.
+	{"notes", "tags", `SELECT id, session_id, NULL, tags FROM notes`},
 }
 
 // Example points at one offending row. It carries no text: the report must
