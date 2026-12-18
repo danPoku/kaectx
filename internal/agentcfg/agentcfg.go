@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package agentcfg reads and changes how coding agents are told to start
-// kae's MCP server: Claude Code's user-scope registration and the
-// [mcp_servers.*] table in Codex's config.toml.
+// kae's MCP server: Claude Code's user-scope registration, the
+// [mcp_servers.*] table in Codex's config.toml, and Antigravity CLI's
+// mcp_config.json (see antigravity.go, which follows the Claude Code way).
 //
-// The two agents are handled differently on purpose:
+// The first two agents are handled differently on purpose:
 //
 //   - Claude Code keeps its registrations in ~/.claude.json, a file it
 //     rewrites constantly while running. Editing it from outside is like
@@ -39,7 +40,7 @@ const (
 // Change is one thing a migration did, would do (dry run), or could not do
 // itself and is asking the user to do.
 type Change struct {
-	// Agent is "claude-code" or "codex".
+	// Agent is "claude-code", "codex" or "antigravity".
 	Agent string
 	// Detail says what changed, in words a person can check.
 	Detail string
