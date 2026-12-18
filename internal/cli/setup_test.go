@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -342,9 +343,10 @@ func TestSetupInstallsTheServiceForEachSystem(t *testing.T) {
 	}
 }
 
-// Antigravity CLI is registered through agy, an entry for another server
-// survives, and a second run finds kae there and changes nothing.
-func TestSetupConnectsAntigravity(t *testing.T) {
+// newAntigravityMachine is a home where only Antigravity CLI has been used,
+// with config as its mcp_config.json.
+func newAntigravityMachine(t *testing.T, config []byte) (string, *fakeMachine) {
+	t.Helper()
 	home := useHome(t)
 	if err := os.MkdirAll(agentcfg.AntigravityDir(home), 0700); err != nil {
 		t.Fatal(err)
@@ -353,11 +355,41 @@ func TestSetupConnectsAntigravity(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	other := `{"mcpServers": {"web": {"disabled": false, "headers": {"X-Probe": "1"}, "serverUrl": "https://example.invalid/mcp"}}}`
-	if err := os.WriteFile(path, []byte(other), 0600); err != nil {
+	if err := os.WriteFile(path, config, 0600); err != nil {
 		t.Fatal(err)
 	}
-	m := &fakeMachine{home: home}
+	return home, &fakeMachine{home: home}
+}
+
+// realAgyConfig is mcp_config.json as Antigravity CLI 1.5.16 wrote it, with
+// two other servers registered: a stdio one with an env var, an http one
+// with a header.
+func realAgyConfig(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "agentcfg", "testdata", "antigravity-mcp_config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func agyServers(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+	var doc struct {
+		MCPServers map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	return doc.MCPServers
+}
+
+// Antigravity CLI is registered through agy, the entries already in its
+// real config survive whole, and a second run finds kae and changes nothing.
+func TestSetupConnectsAntigravity(t *testing.T) {
+	before := realAgyConfig(t)
+	home, m := newAntigravityMachine(t, before)
+	path := agentcfg.AntigravityConfigPath(home)
 	exe := filepath.Join(home, "bin", "kae")
 	opts := setupOptions{Home: home, Exe: exe, GOOS: "linux", NoDaemon: true, Run: m}
 
@@ -371,15 +403,15 @@ func TestSetupConnectsAntigravity(t *testing.T) {
 	if !m.ran("agy mcp add kae -- " + exe + " mcp") {
 		t.Errorf("agy was not asked to register kae: %v", m.calls)
 	}
-	var doc struct {
-		MCPServers map[string]map[string]any `json:"mcpServers"`
-	}
 	data, _ := os.ReadFile(path)
-	if err := json.Unmarshal(data, &doc); err != nil {
-		t.Fatal(err)
+	got, want := agyServers(t, data), agyServers(t, before)
+	for name, entry := range want {
+		if !reflect.DeepEqual(got[name], entry) {
+			t.Errorf("entry %q changed: got %v, want %v", name, got[name], entry)
+		}
 	}
-	if doc.MCPServers["web"]["serverUrl"] != "https://example.invalid/mcp" || doc.MCPServers["kae"]["command"] != exe {
-		t.Errorf("want the web entry kept and kae added:\n%s", data)
+	if kae, _ := got["kae"].(map[string]any); kae == nil || kae["command"] != exe {
+		t.Errorf("kae not added:\n%s", data)
 	}
 
 	m.calls = nil
@@ -390,8 +422,63 @@ func TestSetupConnectsAntigravity(t *testing.T) {
 	if m.ran("agy") {
 		t.Errorf("second run called agy: %v", m.calls)
 	}
-	again, _ := os.ReadFile(path)
-	if !bytes.Equal(again, data) {
+	if again, _ := os.ReadFile(path); !bytes.Equal(again, data) {
 		t.Errorf("second run changed mcp_config.json:\n%s", again)
+	}
+}
+
+func TestSetupDryRunDescribesAntigravity(t *testing.T) {
+	before := realAgyConfig(t)
+	home, m := newAntigravityMachine(t, before)
+	opts := setupOptions{Home: home, Exe: "/opt/kae", GOOS: "linux", DryRun: true, NoDaemon: true, Run: m}
+	opts.Ingest = func() (string, error) { t.Fatal("a dry run must not ingest"); return "", nil }
+
+	out := runSetupWith(t, opts)
+	if !strings.Contains(out, `antigravity: would have registered MCP server "kae" (/opt/kae mcp)`) {
+		t.Errorf("dry run output:\n%s", out)
+	}
+	if len(m.calls) != 0 {
+		t.Errorf("dry run ran commands: %v", m.calls)
+	}
+	if after, _ := os.ReadFile(agentcfg.AntigravityConfigPath(home)); !bytes.Equal(after, before) {
+		t.Error("dry run changed mcp_config.json")
+	}
+}
+
+// A broken Antigravity config must not stop setup after Claude Code and
+// Codex were already connected: it becomes a step to do by hand, and setup
+// still reports its work and ingests.
+func TestSetupCarriesOnPastABrokenAntigravityConfig(t *testing.T) {
+	home, m := newSetupMachine(t)
+	if err := os.MkdirAll(agentcfg.AntigravityDir(home), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := agentcfg.AntigravityConfigPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"mcpServers": `), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ingested := false
+	opts := setupOptions{Home: home, Exe: "/opt/kae", GOOS: "linux", Yes: true, NoDaemon: true, Run: m}
+	opts.Ingest = func() (string, error) { ingested = true; return "ingested 1 session log file(s), 0 failed", nil }
+
+	out := runSetupWith(t, opts)
+	for _, want := range []string{
+		`claude-code: registered MCP server "kae"`,
+		"codex: added [mcp_servers.kae]",
+		"antigravity: to do by hand: could not read",
+		"run: agy mcp add kae -- /opt/kae mcp",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if !ingested {
+		t.Error("setup stopped before ingesting")
+	}
+	if m.ran("agy") {
+		t.Errorf("agy was asked to add to a file kae could not read: %v", m.calls)
 	}
 }

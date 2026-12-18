@@ -159,12 +159,10 @@ func setup(o setupOptions) error {
 	}
 
 	// Antigravity never had a `ctx` registration, so there is nothing to
-	// move over: it is registered or it is not.
+	// move over. Its problems come back as changes to make by hand, never as
+	// an error: see EnsureAntigravity.
 	if hasAntigravity {
-		got, err := agentcfg.EnsureAntigravity(o.Home, o.Run, o.Exe, o.DryRun)
-		if err != nil {
-			return err
-		}
+		got := agentcfg.EnsureAntigravity(o.Home, o.Run, o.Exe, o.DryRun)
 		if len(got) == 0 {
 			say("Antigravity CLI: already connected")
 		}

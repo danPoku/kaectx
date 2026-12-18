@@ -53,62 +53,93 @@ func HasAntigravity(home string) bool {
 	return err == nil
 }
 
-// antigravityConfig is the part of mcp_config.json this package reads.
-// Only the server names matter: an existing kae entry is left alone
-// whatever it runs, so its fields are never decoded.
+// antigravityConfig is the part of mcp_config.json this package reads. Of
+// an existing kae entry only `disabled` matters: what it runs is left alone.
 type antigravityConfig struct {
-	MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	MCPServers map[string]struct {
+		Disabled bool `json:"disabled"`
+	} `json:"mcpServers"`
 }
 
-// antigravityRegistered reports whether mcp_config.json has a kae entry.
-// A missing or empty file has none; a file that is not valid JSON is an
-// error, so setup never asks agy to add to a file it cannot read.
-func antigravityRegistered(home string) (bool, error) {
+// antigravityEntry is what mcp_config.json says about kae.
+type antigravityEntry int
+
+const (
+	agyAbsent antigravityEntry = iota
+	agyEnabled
+	agyDisabled
+)
+
+// readAntigravityEntry reports kae's entry in mcp_config.json. A missing or
+// empty file has none. A file that is not valid JSON is an error, so setup
+// never asks agy to add to a file it cannot read.
+func readAntigravityEntry(home string) (antigravityEntry, error) {
 	path := AntigravityConfigPath(home)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return agyAbsent, nil
 	}
 	if err != nil {
-		return false, err
+		return agyAbsent, err
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
-		return false, nil
+		return agyAbsent, nil
 	}
 	var cfg antigravityConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return false, fmt.Errorf("parse %s: %w", path, err)
+		return agyAbsent, fmt.Errorf("parse %s: %w", path, err)
 	}
-	_, ok := cfg.MCPServers[ServerName]
-	return ok, nil
+	entry, ok := cfg.MCPServers[ServerName]
+	switch {
+	case !ok:
+		return agyAbsent, nil
+	case entry.Disabled:
+		return agyDisabled, nil
+	default:
+		return agyEnabled, nil
+	}
 }
 
 // EnsureAntigravity registers kae's MCP server with Antigravity CLI,
 // starting command, unless a kae entry is already there. An existing entry
-// is left exactly as it is, disabled or not: the user may have set it up
-// that way on purpose. When the agy command is not on PATH the change is
-// returned as one for the user to make, with the command to run.
-func EnsureAntigravity(home string, run Runner, command string, dryRun bool) ([]Change, error) {
+// is left exactly as it is: the user may have pointed it somewhere, or
+// switched it off, on purpose. A disabled one is reported, with the command
+// that switches it back on.
+//
+// It never returns an error. Antigravity is the last agent setup connects,
+// so by the time it runs Claude Code and Codex may already have been
+// changed; an unreadable config file or a failing agy must not stop setup
+// there, before it reports that work and ingests. Every problem comes back
+// as a change for the user to make by hand, like a fitter who finds one
+// socket faulty, notes it on the job sheet and finishes the rest of the
+// house.
+func EnsureAntigravity(home string, run Runner, command string, dryRun bool) []Change {
 	const agent = "antigravity"
-	registered, err := antigravityRegistered(home)
-	if err != nil {
-		return nil, err
-	}
-	if registered {
-		return nil, nil
-	}
 	// `--` keeps a command that begins with '-' from being read as a flag;
 	// agy accepts it after the name, as its own help shows.
 	add := []string{"mcp", "add", ServerName, "--", command, "mcp"}
-	if _, err := run.LookPath("agy"); err != nil {
+	manual := func(why string) []Change {
+		return []Change{{Agent: agent, Manual: true, Detail: why + "; run: agy " + shellQuote(add)}}
+	}
+
+	entry, err := readAntigravityEntry(home)
+	switch {
+	case err != nil:
+		return manual(fmt.Sprintf("could not read %s (%v)", AntigravityConfigPath(home), err))
+	case entry == agyEnabled:
+		return nil
+	case entry == agyDisabled:
 		return []Change{{Agent: agent, Manual: true,
-			Detail: "the agy command is not on PATH; run: agy " + shellQuote(add)}}, nil
+			Detail: "kae is registered but disabled; to use it, run: agy mcp enable " + ServerName}}
+	}
+	if _, err := run.LookPath("agy"); err != nil {
+		return manual("the agy command is not on PATH")
 	}
 	if !dryRun {
 		if out, err := run.Run("agy", add...); err != nil {
-			return nil, fmt.Errorf("agy mcp add: %w: %s", err, strings.TrimSpace(out))
+			return manual(fmt.Sprintf("agy mcp add failed (%v: %s)", err, strings.TrimSpace(out)))
 		}
 	}
 	return []Change{{Agent: agent,
-		Detail: fmt.Sprintf("registered MCP server %q (%s mcp)", ServerName, command)}}, nil
+		Detail: fmt.Sprintf("registered MCP server %q (%s mcp)", ServerName, command)}}
 }

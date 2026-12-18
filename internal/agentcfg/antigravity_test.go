@@ -5,6 +5,7 @@ package agentcfg
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,6 +30,7 @@ func realAntigravityConfig(t *testing.T) []byte {
 // nothing, so a test can tell that kae itself never wrote the file.
 type recordingRunner struct {
 	missing bool
+	fail    bool // Run exits non-zero, as agy does on a bad argument
 	calls   [][]string
 }
 
@@ -41,6 +43,9 @@ func (r *recordingRunner) LookPath(name string) (string, error) {
 
 func (r *recordingRunner) Run(name string, args ...string) (string, error) {
 	r.calls = append(r.calls, append([]string{name}, args...))
+	if r.fail {
+		return "boom", errors.New("exit status 1")
+	}
 	return "", nil
 }
 
@@ -56,12 +61,12 @@ func TestEnsureAntigravity(t *testing.T) {
 		// config is the file's content; nil means no file at all.
 		config  []byte
 		missing bool // agy is not on PATH
+		fail    bool // agy mcp add exits non-zero
 		dryRun  bool
 
 		wantCalls  [][]string
 		wantDetail string // substring of the one change; "" means no change
 		wantManual bool
-		wantErr    bool
 	}{
 		{name: "no file yet", config: nil,
 			wantCalls: [][]string{addCall}, wantDetail: `registered MCP server "kae" (/opt/kae mcp)`},
@@ -71,13 +76,19 @@ func TestEnsureAntigravity(t *testing.T) {
 			wantCalls: [][]string{addCall}, wantDetail: `registered MCP server "kae"`},
 		{name: "all servers removed", config: []byte(`{"mcpServers": {}}`),
 			wantCalls: [][]string{addCall}, wantDetail: `registered MCP server "kae"`},
-		{name: "kae already there, even disabled",
-			config: []byte(`{"mcpServers": {"kae": {"command": "/elsewhere/kae", "args": ["mcp"], "disabled": true}}}`)},
+		{name: "kae already there, pointing elsewhere",
+			config: []byte(`{"mcpServers": {"kae": {"command": "/elsewhere/kae", "args": ["mcp"], "disabled": false}}}`)},
+		{name: "kae there but disabled: left alone, and said",
+			config:     []byte(`{"mcpServers": {"kae": {"command": "/elsewhere/kae", "args": ["mcp"], "disabled": true}}}`),
+			wantDetail: "registered but disabled; to use it, run: agy mcp enable kae", wantManual: true},
 		{name: "dry run", config: []byte{}, dryRun: true,
 			wantDetail: `registered MCP server "kae"`},
 		{name: "agy not on PATH", config: []byte{}, missing: true,
 			wantDetail: "run: agy mcp add kae -- /opt/kae mcp", wantManual: true},
-		{name: "unreadable file", config: []byte(`{"mcpServers": `), wantErr: true},
+		{name: "malformed JSON: nothing run, the command given", config: []byte(`{"mcpServers": `),
+			wantDetail: "could not read", wantManual: true},
+		{name: "agy fails: the command given", config: []byte{}, fail: true,
+			wantCalls: [][]string{addCall}, wantDetail: "agy mcp add failed", wantManual: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -91,12 +102,9 @@ func TestEnsureAntigravity(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run := &recordingRunner{missing: c.missing}
+			run := &recordingRunner{missing: c.missing, fail: c.fail}
 
-			got, err := EnsureAntigravity(home, run, "/opt/kae", c.dryRun)
-			if (err != nil) != c.wantErr {
-				t.Fatalf("err = %v, want error %v", err, c.wantErr)
-			}
+			got := EnsureAntigravity(home, run, "/opt/kae", c.dryRun)
 			if !reflect.DeepEqual(run.calls, c.wantCalls) {
 				t.Errorf("calls = %v, want %v", run.calls, c.wantCalls)
 			}

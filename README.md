@@ -921,7 +921,11 @@ way.
   is not detected.
 - Antigravity CLI (`agy`, Google's replacement for Gemini CLI) is read and
   connected, but its session-start brief is not set up, and where it keeps
-  MCP registrations was read on Windows only. Its sessions carry no CLI version, a file it deletes
+  MCP registrations (`~/.gemini/config/mcp_config.json`) was read on Windows
+  only. If Linux or macOS keep them elsewhere, `kae setup` cannot see that kae
+  is already there and runs `agy mcp add` on every run. That is harmless,
+  because the command replaces the entry, but setup then reports a change
+  each time. Its sessions carry no CLI version, a file it deletes
   through a shell command is not recorded as touched, and the Antigravity
   desktop app's own folder (`~/.gemini/antigravity`) is not read. Gemini CLI
   logs are not read either.
